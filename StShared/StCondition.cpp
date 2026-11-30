@@ -32,6 +32,18 @@ namespace {
         clock_gettime(CLOCK_REALTIME, &theTime);
     #endif
     }
+
+    /**
+     * Handle one second overflow timespec.tv_nsec to avoid getting error
+     * from pthread_cond_timedwait() without actually waiting timeout.
+     * Only exactly one second positive overflow is tested!
+     */
+    static void normalizeTimespecNSec(struct timespec& theTime) {
+        if (theTime.tv_nsec >= 1000000000) {
+            theTime.tv_sec  += 1;
+            theTime.tv_nsec -= 1000000000;
+        }
+    }
 #endif
 
 }
@@ -97,7 +109,9 @@ void StCondition::wait() {
     WaitForSingleObject((HANDLE )myEvent, INFINITE);
 #else
     pthread_mutex_lock(&myMutex);
-    if(!myFlag) {
+    // wait in a loop, as pthread_cond_wait() may return on a spurious wakeup or caught signal
+    // (this is unnecessary for glibc implementation, but actually happen on systems like macOS on SIGCHLD signal)
+    while (!myFlag) {
         pthread_cond_wait(&myCond, &myMutex);
     }
     pthread_mutex_unlock(&myMutex);
@@ -111,18 +125,17 @@ bool StCondition::wait(const size_t theTimeMilliseconds) {
     bool isSignalled = true;
     pthread_mutex_lock(&myMutex);
     if(!myFlag) {
-        struct timespec aNow;
         struct timespec aTimeout;
-        stGetRealTime(aNow);
-        aTimeout.tv_sec  = (theTimeMilliseconds / 1000);
-        aTimeout.tv_nsec = (theTimeMilliseconds - aTimeout.tv_sec * 1000) * 1000000;
-        if(aTimeout.tv_nsec > 1000000000) {
-            aTimeout.tv_sec  += 1;
-            aTimeout.tv_nsec -= 1000000000;
+        stGetRealTime(aTimeout);
+        aTimeout.tv_sec  += (theTimeMilliseconds / 1000);
+        aTimeout.tv_nsec += long((theTimeMilliseconds % 1000) * 1000000);
+        normalizeTimespecNSec(aTimeout);
+        if ((pthread_cond_timedwait(&myCond, &myMutex, &aTimeout) != ETIMEDOUT)) {
+            // pthread_cond_timedwait() may return on a spurious wakeup or caught signal;
+            // myFlag should be returned instead of ETIMEDOUT status check
+            // (no loop is here as this method returns the status and timeout is only a suggestion)
         }
-        aTimeout.tv_sec  += aNow.tv_sec;
-        aTimeout.tv_nsec += aNow.tv_nsec;
-        isSignalled = (pthread_cond_timedwait(&myCond, &myMutex, &aTimeout) != ETIMEDOUT);
+        isSignalled = myFlag;
     }
     pthread_mutex_unlock(&myMutex);
     return isSignalled;
@@ -136,12 +149,14 @@ bool StCondition::check() {
     bool isSignalled = true;
     pthread_mutex_lock(&myMutex);
     if(!myFlag) {
-        struct timespec aNow;
         struct timespec aTimeout;
-        stGetRealTime(aNow);
-        aTimeout.tv_sec  = aNow.tv_sec;
-        aTimeout.tv_nsec = aNow.tv_nsec + 100;
-        isSignalled = (pthread_cond_timedwait(&myCond, &myMutex, &aTimeout) != ETIMEDOUT);
+        stGetRealTime(aTimeout);
+        aTimeout.tv_nsec += 100;
+        normalizeTimespecNSec(aTimeout);
+        if (pthread_cond_timedwait(&myCond, &myMutex, &aTimeout) != ETIMEDOUT) {
+            // pthread_cond_timedwait() may return on a spurious wakeup or caught signal, so always check myFlag
+        }
+        isSignalled = myFlag;
     }
     pthread_mutex_unlock(&myMutex);
     return isSignalled;
@@ -157,12 +172,14 @@ bool StCondition::checkReset() {
     pthread_mutex_lock(&myMutex);
     bool wasSignalled = myFlag;
     if(!myFlag) {
-        struct timespec aNow;
         struct timespec aTimeout;
-        stGetRealTime(aNow);
-        aTimeout.tv_sec  = aNow.tv_sec;
-        aTimeout.tv_nsec = aNow.tv_nsec + 100;
-        wasSignalled = (pthread_cond_timedwait(&myCond, &myMutex, &aTimeout) != ETIMEDOUT);
+        stGetRealTime(aTimeout);
+        aTimeout.tv_nsec += 100;
+        normalizeTimespecNSec(aTimeout);
+        if (pthread_cond_timedwait(&myCond, &myMutex, &aTimeout) != ETIMEDOUT) {
+            // pthread_cond_timedwait() may return on a spurious wakeup or caught signal, so always check myFlag
+        }
+        wasSignalled = myFlag;
     }
     myFlag = false;
     pthread_mutex_unlock(&myMutex);
