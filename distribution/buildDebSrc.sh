@@ -90,8 +90,6 @@ cp -f    ../README.md      $aDebSrcRoot/README
 cp -f    ../LICENSE_GPL_3-0.txt $aDebSrcRoot/LICENSE
 
 mkdir -p $aDebSrcRoot/3rdparty/include
-cp -f -r ../3rdparty/include/adlsdk     $aDebSrcRoot/3rdparty/include/
-cp -f -r ../3rdparty/include/gl         $aDebSrcRoot/3rdparty/include/
 cp -f    ../3rdparty/include/mongoose.* $aDebSrcRoot/3rdparty/include/
 
 find $aDebSrcRoot -name  "obj"      -exec rm -f -r {} \; 2>/dev/null
