@@ -1,0 +1,3 @@
+# sView ships libraries libStShared.so, libStCore.so and others
+# which are private to application and has no 'dev' package.
+package-name-doesnt-match-sonames *
