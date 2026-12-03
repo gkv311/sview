@@ -56,6 +56,11 @@ elseif (ANDROID)
   add_definitions(-D__STDC_CONSTANT_MACROS)
 endif()
 
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # version exported symbols of shared libraries on Linux; not practically useful for sView though
+  set (CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,--version-script=${CMAKE_SOURCE_DIR}/adm/cmake/sview-version.map")
+endif()
+
 # minimum OS version
 if (APPLE)
   # minimal supported version of macOS:
@@ -396,10 +401,25 @@ endfunction()
 function (sview_set_target_output_dirs theTarget)
   st_set_target_output_dirs(${theTarget})
 
-  # add install target
-  install (TARGETS "${theTarget}"
-           RUNTIME DESTINATION "${SVIEW_INSTALL_BIN}"
-           LIBRARY DESTINATION "${SVIEW_INSTALL_LIB}")
+  # add SONAME version (just to suppress lintian warning 'shared-library-lacks-version' on Debian)
+  if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # StProcess::getStCoreFolder() still uses libStCore.so.1 path for check, but practically it is unused on Linux
+    add_definitions(-DST_SOVERSION=${APP_VERSION_MAJOR})
+  endif()
+  get_target_property (aTargetType "${theTarget}" TYPE)
+  if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND aTargetType STREQUAL "SHARED_LIBRARY")
+    set_target_properties ("${theTarget}" PROPERTIES SOVERSION ${APP_VERSION_MAJOR})
+    install (TARGETS "${theTarget}"
+             RUNTIME DESTINATION "${SVIEW_INSTALL_BIN}"
+             LIBRARY DESTINATION "${SVIEW_INSTALL_LIB}"
+             NAMELINK_SKIP)
+  else()
+    # add install target
+    install (TARGETS "${theTarget}"
+             RUNTIME DESTINATION "${SVIEW_INSTALL_BIN}"
+             LIBRARY DESTINATION "${SVIEW_INSTALL_LIB}")
+  endif()
+
   if (MSVC)
     install (FILES "$<TARGET_PDB_FILE:${theTarget}>" DESTINATION "${SVIEW_INSTALL_BIN}" OPTIONAL)
   endif()

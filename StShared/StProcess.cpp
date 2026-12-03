@@ -250,12 +250,18 @@ StString StProcess::getStShareFolder() {
     return ST_SHARE_FOLDER;
 }
 
-/** Verify location of StCore folder by existance of the library. */
+#ifdef ST_SOVERSION
+    #define ST_SOVERSION_SUFFIX "." + ST_SOVERSION
+#else
+    #define ST_SOVERSION_SUFFIX ""
+#endif
+
+/** Verify location of StCore folder by existence of the library. */
 static bool isValidStCorePath(const StString& thePath) {
 #ifdef _WIN32
     static const StString STCORE_NAME = StString("StCore")    + ST_DLIB_SUFFIX;
 #else
-    static const StString STCORE_NAME = StString("libStCore") + ST_DLIB_SUFFIX;
+    static const StString STCORE_NAME = StString("libStCore") + ST_DLIB_SUFFIX + ST_SOVERSION_SUFFIX;
 #endif
     return !thePath.isEmpty()
         && StFileNode::isFileExists(thePath + STCORE_NAME);
