@@ -121,6 +121,14 @@ rm -f temp/*.dsc
 rm -f temp/*.tar.gz
 rm -f temp/*.tar.xz
 
+# create orig tarball expected by '3.0 (quilt)' source format
+pushd temp
+tar -czf "sview_${aVersion}.orig.tar.gz" \
+         --exclude="sview-${aDevVersion}/debian" \
+         --transform="s|^sview-${aDebVersion}|sview-${aVersion}|" \
+         "sview-${aDebVersion}"
+popd
+
 # build Debian package(s)
 pushd ${aDebSrcRoot}
 for aDistr in "${aDistribs[@]}"
