@@ -91,6 +91,7 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y \
           build-essential debhelper devscripts cmake ninja-build \
+          pandoc \
           libopenal-dev \
           libopenvr-dev \
           libgl-dev \
