@@ -60,6 +60,9 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # version exported symbols of shared libraries on Linux; not practically useful for sView though
   set (CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,--version-script=${CMAKE_SOURCE_DIR}/adm/cmake/sview-version.map")
 endif()
+if (DEFINED ENV{SOURCE_DATE_EPOCH} AND NOT "$ENV{SOURCE_DATE_EPOCH}" STREQUAL "")
+  add_definitions (-DSOURCE_DATE_EPOCH=$ENV{SOURCE_DATE_EPOCH})
+endif()
 
 # minimum OS version
 if (APPLE)

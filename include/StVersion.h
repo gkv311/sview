@@ -25,6 +25,19 @@
     #endif
 #endif
 
+#ifdef SOURCE_DATE_EPOCH
+// Reprodicuble builds on Linux (like dpkg-buildpackage on Debian)
+// define SOURCE_DATE_EPOCH holding Unix epoch seconds of the source (changelog) date.
+#define ST_BUILD_DAYS ((SOURCE_DATE_EPOCH) / 86400 + 719468)
+#define ST_BUILD_ERA  (ST_BUILD_DAYS / 146097)
+#define ST_BUILD_DOE  (ST_BUILD_DAYS - ST_BUILD_ERA * 146097)
+#define ST_BUILD_YOE  ((ST_BUILD_DOE - ST_BUILD_DOE / 1460 + ST_BUILD_DOE / 36524 - ST_BUILD_DOE / 146096) / 365)
+#define ST_BUILD_DOY  (ST_BUILD_DOE - (365 * ST_BUILD_YOE + ST_BUILD_YOE / 4 - ST_BUILD_YOE / 100))
+#define ST_BUILD_MPOS ((5 * ST_BUILD_DOY + 2) / 153)
+#define __YEAR__  (ST_BUILD_YOE + ST_BUILD_ERA * 400 + (ST_BUILD_MPOS >= 10 ? 1 : 0))
+#define __MONTH__ (ST_BUILD_MPOS >= 10 ? ST_BUILD_MPOS - 10 : ST_BUILD_MPOS + 2) // month [0..11]
+#define __DAY__   (ST_BUILD_DOY - (153 * ST_BUILD_MPOS + 2) / 5 + 1)
+#else
 #define __YEAR__ ((((__DATE__ [7]-'0')*10+(__DATE__ [8]-'0'))*10+(__DATE__ [9]-'0'))*10+(__DATE__ [10]-'0'))
 
 // Month: 0 - 11
@@ -39,7 +52,7 @@
               : __DATE__ [2] == 'v' ? 10 : 11)
 
 #define __DAY__ ((__DATE__ [4]==' ' ? 0 : __DATE__ [4]-'0')*10+(__DATE__[5]-'0'))
-
+#endif
 
 // just empty version here
 // should be redefined in stconfig.conf
