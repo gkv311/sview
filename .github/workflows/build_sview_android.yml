@@ -19,12 +19,12 @@ env:
   ANDROID_BUILD_TOOLS: 'android-build-tools-26.0.3'
   FREETYPE_REF: 'VER-2-14-3'
   # latest tag fails building with CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS-NOTFOUND
-  #OPENAL_REF:   '1.25.2'
-  OPENAL_REF:   '1.24.2'
+  OPENAL_REF:   '1.25.2'
+  #OPENAL_REF:   '1.24.2'
   OPENVR_REF:   'v2.5.1'
   #LIBCONFIG_REF: 'v1.8.2' untested
   LIBCONFIG_REF: 'v1.7.3'
-  CACHE_REV:    'cache3'
+  CACHE_REV:    'cache1'
 
 jobs:
   build-freetype:
@@ -186,6 +186,7 @@ jobs:
           set(ALSOFT_BACKEND_COREAUDIO OFF CACHE BOOL "")
           set(ALSOFT_REQUIRE_COREAUDIO OFF CACHE BOOL "")
           set(BUILD_SHARED_LIBS ON CACHE BOOL "")
+          set(CMAKE_CXX_SCAN_FOR_MODULES OFF CACHE BOOL "")
           ${{ env.TOOLCHAIN_TEXT }}
           set(CMAKE_INSTALL_PREFIX "${CMAKE_CURRENT_LIST_DIR}/openal-install" CACHE PATH "")
       run: |
