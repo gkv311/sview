@@ -8,6 +8,7 @@
 
 #include <StThreads/StProcess.h>
 #include <StFile/StFolder.h>
+#include <StStrings/StLogger.h>
 
 #include <limits>
 #ifdef max
@@ -193,28 +194,41 @@ StResourceManager::StResourceManager(const StString& theAppName)
     StFolder::createFolder(myCacheFolder);
 
 #if !defined(__ANDROID__)
-    const char* aLocaleStr = ::setlocale(LC_CTYPE, NULL);
-    StString    aSysLoc(aLocaleStr != NULL ? aLocaleStr : "");
-    aSysLoc.toLowerCase();
-    if(aSysLoc.getLength() >= 3
-    && aSysLoc.getChar(2) == '-') {
-        myLang = aSysLoc.subString(0, 2);
-    } else if(aSysLoc.isStartsWith(stCString("russian"))) {
-        myLang = "ru";
-    } else if(aSysLoc.isStartsWith(stCString("spanish"))) {
-        myLang = "es";
-    } else if(aSysLoc.isStartsWith(stCString("french"))) {
-        myLang = "fr";
-    } else if(aSysLoc.isStartsWith(stCString("german"))) {
-        myLang = "de";
-    } else if(aSysLoc.isStartsWith(stCString("korean"))) {
-        myLang = "ko";
-    } else if(aSysLoc.isStartsWith(stCString("chinese-traditional"))) {
-        myLang = "zh-tw";
-    } else if(aSysLoc.isStartsWith(stCString("chinese"))) {
-        myLang = "zh";
-    } else if(aSysLoc.isStartsWith(stCString("czech"))) {
-        myLang = "cs";
+    // it seems handling "LANGUAGE" would be enough
+    for (const char* aVarIter : {"LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"}) {
+        StString aVal = StProcess::getEnv(StString(aVarIter));
+        if (aVal.isEmpty()) {
+            continue;
+        }
+
+        // LANGUAGE can be colon-separated (e.g., "ru:en"), take the first
+        StUtf8Iter aColon = aVal.findFirst(':');
+        if (*aColon != 0) {
+            aVal = aVal.subString(0, *aColon);
+        }
+        aVal = aVal.lowerCased();
+
+        // could be something like "en_US.UTF-8" or "ru"
+        if (aVal.isStartsWith(stCString("ru"))) {
+            myLang = "ru";
+        } else if(aVal.isStartsWith(stCString("es"))) {
+            myLang = "es";
+        } else if(aVal.isStartsWith(stCString("fr"))) {
+            myLang = "fr";
+        } else if(aVal.isStartsWith(stCString("de"))) {
+            myLang = "de";
+        } else if(aVal.isStartsWith(stCString("ko"))) {
+            myLang = "ko";
+        } else if(aVal.isStartsWith(stCString("zh_tw"))) {
+            myLang = "zh-tw";
+        } else if(aVal.isStartsWith(stCString("zh"))) {
+            myLang = "zh";
+        } else if(aVal.isStartsWith(stCString("cs"))) {
+            myLang = "cs";
+        } else {
+            continue;
+        }
+        break;
     }
 #endif
 }
