@@ -7,7 +7,12 @@ Not all changes are documented here - please check git log for complete list.
 sView yy.MM (in development)
 -----------------------------------------------------------------------------------------------------------------------
 
-- Android, try using Mediacodec for decoding AV1 and yuv420p10 videos with GPU decoding option.
+- Linux - fixed language autodetection.
+- Movie Player - added handling of right-first flag within frame sequence videos.
+- Image Viewer - Left/Right swap flag is now reset after saving JPS metadata.
+- Fixed misbehavior of double-click in some scenarios.
+- Android, Mediacodec is now could be used for decoding AV1 and yuv420p10 videos with GPU decoding option
+  (yuv420p10 will be implicitly compressed into yuv420p in this case).
 
 sView 26.09 (2026-09-13)
 -----------------------------------------------------------------------------------------------------------------------
