@@ -1445,7 +1445,7 @@ typedef int64_t GLint64;
 #define GL_CONDITION_SATISFIED            0x911C
 #define GL_WAIT_FAILED                    0x911D
 #define GL_TIMEOUT_IGNORED                0xFFFFFFFFFFFFFFFFull
-#define GL_SYNC_FLUSH_COMMANDS_BIT        0x00000001
+#define GL_SYNC_FLUSH_COMMANDS_BIT        0x00001000
 #define GL_SAMPLE_POSITION                0x8E50
 #define GL_SAMPLE_MASK                    0x8E51
 #define GL_SAMPLE_MASK_VALUE              0x8E52

@@ -38,6 +38,10 @@ class ST_LOCAL StTestGlBand : public StTest {
                          const GLsizei theFrameSizeX,
                          const GLsizei theFrameSizeY);
 
+    void testTextureFillPbo(StGLContext&  theCtx,
+                            const GLsizei theFrameSizeX,
+                            const GLsizei theFrameSizeY);
+
     void testTextureRead(StGLContext&  theCtx,
                          const GLsizei theFrameSizeX,
                          const GLsizei theFrameSizeY);

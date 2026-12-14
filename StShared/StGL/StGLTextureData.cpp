@@ -8,9 +8,65 @@
 #include <StStrings/StLogger.h>
 
 #include <StGLCore/StGLCore11.h>
+#include <StGLCore/StGLCore20.h>
+#include <StGLCore/StGLCore44.h>
 #include <StGL/StGLContext.h>
+#include <StGL/StGLEGLImage.h>
 
 #include <StAV/StAVImage.h>
+
+#include <mutex>
+#include <vector>
+
+namespace {
+
+#if !defined(GL_ES_VERSION_2_0)
+    // GL_MAP_FLUSH_EXPLICIT_BIT is a mapping access flag - NOT a valid glBufferStorage flag
+    constexpr GLbitfield THE_PBO_STORAGE_FLAGS = GL_MAP_READ_BIT
+                                               | GL_MAP_WRITE_BIT
+                                               | GL_MAP_PERSISTENT_BIT;
+    constexpr GLbitfield THE_PBO_MAP_FLAGS = THE_PBO_STORAGE_FLAGS
+                                           | GL_MAP_FLUSH_EXPLICIT_BIT;
+    constexpr size_t THE_PBO_PLANE_ALIGN = 16; // alignment for plane blocks inside the buffer
+
+    // GL objects of slots destroyed without GL context - deleted on next GL thread tick
+    StMutex THE_PBO_ORPHAN_MUTEX;
+    std::vector<GLuint> THE_PBO_ORPHAN_BUFFERS;
+    std::vector<GLsync> THE_PBO_ORPHAN_FENCES;
+
+    /// TODO
+    static void addPboOrphan(GLuint theBufferId, GLsync theFence) {
+        if (theBufferId == 0 && theFence == nullptr) {
+            return;
+        }
+        StMutexAuto aLock(THE_PBO_ORPHAN_MUTEX);
+        if (theBufferId != 0) {
+            THE_PBO_ORPHAN_BUFFERS.push_back(theBufferId);
+        }
+        if (theFence != nullptr) {
+            THE_PBO_ORPHAN_FENCES.push_back(theFence);
+        }
+    }
+
+    void releasePboOrphans(StGLContext& theCtx) {
+        std::vector<GLuint> aBufs;
+        std::vector<GLsync> aFences;
+        THE_PBO_ORPHAN_MUTEX.lock();
+        aBufs.swap(THE_PBO_ORPHAN_BUFFERS);
+        aFences.swap(THE_PBO_ORPHAN_FENCES);
+        THE_PBO_ORPHAN_MUTEX.unlock();
+        if (!aBufs.empty()) {
+            theCtx.core20fwd->glDeleteBuffers(GLsizei(aBufs.size()), aBufs.data());
+        }
+        if (!aFences.empty()) {
+            for(size_t anIter = 0; anIter < aFences.size(); ++anIter) {
+                theCtx.core44->glDeleteSync(aFences[anIter]);
+            }
+        }
+    }
+#endif
+
+}
 
 StGLTextureData::StGLTextureData(const std::shared_ptr<StGLTextureUploadParams>& theUploadParams)
 : myUploadParams(theUploadParams) {
@@ -19,6 +75,11 @@ StGLTextureData::StGLTextureData(const std::shared_ptr<StGLTextureUploadParams>&
 
 StGLTextureData::~StGLTextureData() {
     reset();
+#if !defined(GL_ES_VERSION_2_0)
+    addPboOrphan(myPboId, myUploadFence);
+#endif
+    myPboId = 0;
+    myUploadFence = nullptr;
 }
 
 void StGLTextureData::reset() {
@@ -31,6 +92,14 @@ void StGLTextureData::reset() {
     }
     myDataSizeBytes = 0;
     myFillRows = myFillFromRow = 0;
+    // note: myAhb is intentionally kept allocated here - AHardwareBuffer(s)
+    // are reused across frames (queue slot may be filled again); releasing
+    // them per frame would thrash the gralloc allocator.
+    myIsAhbMode = false;
+    // note: PBO object and its upload fence are intentionally kept here too
+    // (GL objects are reused across frames; busy flag is only cleared once
+    // the upload fence is confirmed signaled, never by reset()).
+    myIsPboMode = false;
 }
 
 bool StGLTextureData::reAllocate(const size_t theSizeBytes) {
@@ -361,6 +430,20 @@ void StGLTextureData::updateData(const StGLDeviceCaps& theDeviceCaps,
 
     // reset fill texture state
     myFillRows = myFillFromRow = 0;
+    myIsAhbMode  = false;
+
+    // try storing frame into AHardwareBuffer(s) imported as EGLImage(s)
+    // (avoids both CPU buffer copy in queue and GL texture upload)
+    if (tryUpdateDataAhb(theDeviceCaps, theDataL, theDataR, theCubemap)) {
+        validateCubemap(StCubemap_OFF);
+        return;
+    }
+
+    // try storing frame into persistently-mapped PBO (desktop zero-stall upload)
+    if (tryUpdateDataPbo(theDeviceCaps, theDataL, theDataR, theCubemap)) {
+        validateCubemap(StCubemap_OFF);
+        return;
+    }
 
     if(canCopyReference(theDataL)
     && canCopyReference(theDataR)) {
@@ -873,6 +956,15 @@ static void prepareTextures(StGLContext&       theCtx,
 
 bool StGLTextureData::fillTexture(StGLContext&     theCtx,
                                   StGLQuadTexture& theQTexture) {
+    // confirm completed PBO uploads across the ring (cheap non-blocking checks)
+    checkPboFences(theCtx);
+
+    // zero-copy path - attach AHardwareBuffer-backed EGLImage(s) to GL textures
+    if (myIsAhbMode) {
+        // mono frame - only LEFT view carries data
+        theQTexture.getBack(StGLQuadTexture::RIGHT_TEXTURE).release(theCtx);
+        return fillTextureAhb(theCtx, theQTexture.getBack(StGLQuadTexture::LEFT_TEXTURE));
+    }
 
     // setup rows count to be filled per fillTexture()
     if (myFillRows == 0 || myFillFromRow == 0) {
@@ -883,6 +975,9 @@ bool StGLTextureData::fillTexture(StGLContext&     theCtx,
         // remove links to old stereo parameters
         theQTexture.getBack(StGLQuadTexture::LEFT_TEXTURE).setSource(std::shared_ptr<StStereoParams>());
         theQTexture.getBack(StGLQuadTexture::RIGHT_TEXTURE).setSource(std::shared_ptr<StStereoParams>());
+
+        // ensure persistently-mapped PBO exists for this slot (GL thread)
+        createPboIfNeeded(theCtx);
 
         const int aNbRowsL = stMin(int(myDataL.getSizeY()), theQTexture.getBack(StGLQuadTexture::LEFT_TEXTURE).getSizeY());
         const int aNbRowsR = !myDataR.isNull()
@@ -917,6 +1012,11 @@ bool StGLTextureData::fillTexture(StGLContext&     theCtx,
             myFillRows = INT_MAX; /// TODO handle cube maps incremental updates specificall
         }
         myFillFromRow = 0;
+    }
+
+    // single-call async DMA upload from the mapped PBO
+    if (myIsPboMode) {
+        return fillTexturePbo(theCtx, theQTexture);
     }
 
     if (myFillRows == 0) {
@@ -961,10 +1061,557 @@ bool StGLTextureData::fillTexture(StGLContext&     theCtx,
 
 void StGLTextureData::getCopy(StImage* theDataL,
                               StImage* theDataR) const {
+    if (myIsAhbMode) {
+        getCopyAhb(theDataL);
+        return;
+    }
     if (theDataL != nullptr) {
         theDataL->initCopy(myDataL, true);
     }
     if (theDataR != nullptr) {
         theDataR->initCopy(myDataR, true);
     }
+}
+
+bool StGLTextureData::tryUpdateDataAhb(const StGLDeviceCaps& theDeviceCaps,
+                                       const StImage&        theDataL,
+                                       const StImage&        theDataR,
+                                       const StCubemap       theCubemap) {
+    const StImage::ImgColorModel aColorModel = theDataL.getColorModel();
+    if (!theDeviceCaps.hasEGLImageImport
+     || !StGLEGLImageFrame::isSupported()
+     || theCubemap != StCubemap_OFF // packed cubemap requires special texture setup
+     || !theDataR.isNull() // mono frame is expected
+     || theDataL.isNull()
+     || (aColorModel != StImage::ImgColor_YUV
+      && aColorModel != StImage::ImgColor_YUVA
+      && aColorModel != StImage::ImgColor_RGBA)) {
+        return false;
+    }
+
+    // supported layouts:
+    //  - planar YUV 8-bit with arbitrary chroma decimation and optional alpha plane
+    //    (YUV420P/422P/444P), shaders sample chroma via per-plane sizes;
+    //  - packed RGBA (single plane).
+    const StImagePlane& aPlane0 = theDataL.getPlane(0);
+    size_t      aTexelBytes = 0;
+    size_t      aNbPlanes   = 0;
+    const StImagePlane* aPlanes[StGLEGLImageFrame::NB_PLANES_MAX] = {};
+    if (aPlane0.isNull()) {
+        return false;
+    }
+    switch (aPlane0.getFormat()) {
+        case StImagePlane::ImgGray:   aTexelBytes = 1; break;
+        case StImagePlane::ImgGray16: aTexelBytes = 2; break;
+        case StImagePlane::ImgRGBA:   aTexelBytes = 4; break;
+        default: return false;
+    }
+    if (!theDeviceCaps.isSupportedFormat(aPlane0.getFormat())) {
+        return false;
+    }
+    if (aTexelBytes == 4) {
+        // packed RGBA - single plane
+        if (!theDataL.getPlane(1).isNull()) {
+            return false;
+        }
+        aPlanes[0] = &aPlane0;
+        aNbPlanes  = 1;
+    } else {
+        // planar YUV - color range must match the component bit depth
+        const StImage::ImgColorScale aScale = theDataL.getColorScale();
+        if (aTexelBytes == 1) {
+            if (aScale != StImage::ImgScale_Full
+             && aScale != StImage::ImgScale_Mpeg) {
+                return false;
+            }
+        } else if (aScale != StImage::ImgScale_Full
+               && aScale != StImage::ImgScale_Mpeg // 16 bits per component
+               && aScale != StImage::ImgScale_Mpeg9
+               && aScale != StImage::ImgScale_Jpeg9
+               && aScale != StImage::ImgScale_Mpeg10
+               && aScale != StImage::ImgScale_Jpeg10) {
+            return false;
+        }
+        const StImagePlane& aPlaneU = theDataL.getPlane(1);
+        const StImagePlane& aPlaneV = theDataL.getPlane(2);
+        if (aPlaneU.isNull() || aPlaneV.isNull()
+         || aPlaneU.getFormat() != aPlane0.getFormat()
+         || aPlaneV.getFormat() != aPlane0.getFormat()
+         || aPlaneU.getSizeX() != aPlaneV.getSizeX()
+         || aPlaneU.getSizeY() != aPlaneV.getSizeY()
+         || aPlaneU.getSizeX() > aPlane0.getSizeX()
+         || aPlaneU.getSizeY() > aPlane0.getSizeY()) {
+            return false;
+        }
+        aPlanes[0] = &aPlane0;
+        aPlanes[1] = &aPlaneU;
+        aPlanes[2] = &aPlaneV;
+        aNbPlanes  = 3;
+        // optional alpha plane (YUVA) of the same format and full size
+        const StImagePlane& aPlaneA = theDataL.getPlane(3);
+        if (!aPlaneA.isNull()) {
+            if (aPlaneA.getFormat() != aPlane0.getFormat()
+             || aPlaneA.getSizeX() != aPlane0.getSizeX()
+             || aPlaneA.getSizeY() != aPlane0.getSizeY()) {
+                return false;
+            }
+            aPlanes[3] = &aPlaneA;
+            aNbPlanes  = 4;
+        }
+    }
+
+    int aSizesX[StGLEGLImageFrame::NB_PLANES_MAX] = {0, 0, 0, 0};
+    int aSizesY[StGLEGLImageFrame::NB_PLANES_MAX] = {0, 0, 0, 0};
+    for (size_t aPlaneId = 0; aPlaneId < aNbPlanes; ++aPlaneId) {
+        aSizesX[aPlaneId] = int(aPlanes[aPlaneId]->getSizeX());
+        aSizesY[aPlaneId] = int(aPlanes[aPlaneId]->getSizeY());
+    }
+    if (!myAhb.allocate(aSizesX, aSizesY, aNbPlanes, aTexelBytes)) {
+        return false;
+    }
+
+    // free CPU buffer of the previous frame - data will be stored in myAhb
+    reset();
+
+    // copy planes row-by-row honoring strides and orientation
+    void* aPtrs[StGLEGLImageFrame::NB_PLANES_MAX] = {};
+    if (!myAhb.lockWrite(aPtrs)) {
+        return false;
+    }
+    bool isCopied = true;
+    for (size_t aPlaneId = 0; aPlaneId < aNbPlanes && isCopied; ++aPlaneId) {
+        const StImagePlane& aSrc  = *aPlanes[aPlaneId];
+        GLubyte* aDstBase = (GLubyte* )aPtrs[aPlaneId];
+        const size_t aDstStride    = myAhb.getPlaneStrideBytes(aPlaneId);
+        const size_t aDstSizeX     = myAhb.getPlaneSizeX(aPlaneId);
+        const size_t aDstSizeY     = myAhb.getPlaneSizeY(aPlaneId);
+        const size_t aCopyRowBytes = stMin(aSrc.getSizeX(), aDstSizeX) * aTexelBytes;
+        if (aDstStride < aCopyRowBytes) {
+            isCopied = false;
+            break;
+        }
+        // normalize to top row first (same as CPU copy path)
+        const size_t aRowInc = aSrc.isTopDown() ? 1 : size_t(-1);
+        size_t aRowTo = aSrc.isTopDown() ? 0 : (aDstSizeY - 1);
+        for (size_t aRow = 0; aRow < aDstSizeY; ++aRow, aRowTo += aRowInc) {
+            stMemCpy(aDstBase + aRow * aDstStride,
+                     aSrc.getData(aRowTo, 0),
+                     aCopyRowBytes);
+        }
+    }
+    myAhb.unlock();
+    if (!isCopied) {
+        return false;
+    }
+
+    // import as EGLImage right away - failure means fallback to CPU path
+    for (size_t aPlaneId = 0; aPlaneId < aNbPlanes; ++aPlaneId) {
+        if (myAhb.getImage(aPlaneId) == nullptr) {
+            return false;
+        }
+    }
+
+    copyProps(theDataL, theDataR);
+    myIsAhbMode = true;
+    return true;
+}
+
+bool StGLTextureData::fillTextureAhb(StGLContext&       theCtx,
+                                     StGLFrameTextures& theFrameTextures) {
+    const size_t aNbPlanes = myAhb.getNbPlanes();
+    if (aNbPlanes == 0) {
+        myIsAhbMode = false;
+        return false;
+    }
+    // (re)attach EGLImage(s) to GL textures - back textures may still hold
+    // another queue slot's images (texture objects are shared across slots)
+    for (size_t aPlaneId = 0; aPlaneId < aNbPlanes; ++aPlaneId) {
+        StGLFrameTexture& aTexture = theFrameTextures.getPlane(aPlaneId);
+        if (!aTexture.initFromEGLImage(theCtx,
+                                       myAhb.getImage(aPlaneId),
+                                       GLsizei(myAhb.getPlaneSizeX(aPlaneId)),
+                                       GLsizei(myAhb.getPlaneSizeY(aPlaneId)))) {
+            // fallback to CPU copy path (myDataL is empty - textures will be released)
+            myIsAhbMode = false;
+            return false;
+        }
+    }
+    for (size_t aPlaneId = aNbPlanes; aPlaneId < 4; ++aPlaneId) {
+        theFrameTextures.getPlane(aPlaneId).release(theCtx);
+    }
+
+    theFrameTextures.setColorModel(myDataPair.getColorModel(), myDataPair.getColorScale());
+    setupAttributesAhb(theFrameTextures);
+    if (myStParams.get() != nullptr) {
+        myStParams->StereoFormat = mySrcFormat;
+    }
+    return true;
+}
+
+void StGLTextureData::setupAttributesAhb(StGLFrameTextures& stFrameTextures) {
+    for (size_t aPlaneId = 0; aPlaneId < 4; ++aPlaneId) {
+        StGLFrameTexture& aTexture = stFrameTextures.getPlane(aPlaneId);
+        if (!aTexture.isValid()) {
+            continue;
+        }
+
+        aTexture.setDataSize(StGLVec2(1.0f, 1.0f));
+        aTexture.setDisplayRatio((myDataPair.getPixelRatio() * GLfloat(aTexture.getSizeX())) / GLfloat(aTexture.getSizeY()));
+        aTexture.setPixelRatio(myDataPair.getPixelRatio());
+        aTexture.setPackedPanorama(StPanorama_OFF);
+    }
+    stFrameTextures.setSource(myStParams);
+}
+
+void StGLTextureData::getCopyAhb(StImage* theDataL) const {
+    if (theDataL == nullptr || myAhb.getNbPlanes() == 0) {
+        return;
+    }
+    StImagePlane::ImgFormat aPlaneFmt;
+    switch (myAhb.getTexelBytes(0)) {
+        case 1: aPlaneFmt = StImagePlane::ImgGray; break;
+        case 4: aPlaneFmt = StImagePlane::ImgRGBA; break;
+        default: return;
+    }
+    const size_t aNbPlanes = myAhb.getNbPlanes();
+    theDataL->nullify();
+    for (size_t aPlaneId = 0; aPlaneId < aNbPlanes; ++aPlaneId) {
+        if (!theDataL->changePlane(aPlaneId).initTrash(aPlaneFmt,
+                                                       myAhb.getPlaneSizeX(aPlaneId),
+                                                       myAhb.getPlaneSizeY(aPlaneId))) {
+            theDataL->nullify();
+            return;
+        }
+    }
+    theDataL->setColorModel(myDataPair.getColorModel());
+    theDataL->setColorScale(myDataPair.getColorScale());
+    theDataL->setPixelRatio(myDataPair.getPixelRatio());
+
+    void* aPtrs[StGLEGLImageFrame::NB_PLANES_MAX] = {};
+    if (!myAhb.lockRead(aPtrs)) {
+        theDataL->nullify();
+        return;
+    }
+    for (size_t aPlaneId = 0; aPlaneId < aNbPlanes; ++aPlaneId) {
+        const GLubyte* aSrc = (const GLubyte* )aPtrs[aPlaneId];
+        const size_t aSrcStride = myAhb.getPlaneStrideBytes(aPlaneId);
+        StImagePlane& aDst = theDataL->changePlane(aPlaneId);
+        for (size_t aRow = 0; aRow < aDst.getSizeY(); ++aRow) {
+            stMemCpy(aDst.changeData(aRow, 0),
+                     aSrc + aRow * aSrcStride,
+                     aDst.getSizeRowBytes());
+        }
+    }
+    myAhb.unlock();
+}
+
+bool StGLTextureData::tryUpdateDataPbo(const StGLDeviceCaps& theDeviceCaps,
+                                       const StImage&        theDataL,
+                                       const StImage&        theDataR,
+                                       const StCubemap       theCubemap) {
+#if !defined(GL_ES_VERSION_2_0)
+    if (theCubemap != StCubemap_OFF // packed cubemap requires special upload logic
+     || !theDeviceCaps.hasPersistentPbo
+     || myPboMap == nullptr
+     || myIsPboBusy
+     || myToResizePbo
+     || theDataL.isNull()) {
+        return false;
+    }
+
+    // compute the required size - planes are packed sequentially with source strides
+    const StImage* aSrcViews[2] = {&theDataL, &theDataR};
+    const size_t aNbSrcViews = theDataR.isNull() ? 1 : 2;
+    size_t aNeedBytes = 0;
+    for (size_t aViewId = 0; aViewId < aNbSrcViews; ++aViewId) {
+        for (size_t aPlaneId = 0; aPlaneId < 4; ++aPlaneId) {
+            const StImagePlane& aSrc = aSrcViews[aViewId]->getPlane(aPlaneId);
+            if (aSrc.isNull()) {
+                continue;
+            }
+            if (!theDeviceCaps.isSupportedFormat(aSrc.getFormat())) {
+                return false;
+            }
+            aNeedBytes = (aNeedBytes + THE_PBO_PLANE_ALIGN - 1) & ~(THE_PBO_PLANE_ALIGN - 1);
+            aNeedBytes += aSrc.getSizeRowBytes() * aSrc.getSizeY();
+        }
+    }
+    if (aNeedBytes == 0) {
+        return false;
+    }
+    if (aNeedBytes > myPboBytes) {
+        myToResizePbo = true; // GL thread will (re)create the buffer
+        return false;
+    }
+
+    // free CPU buffer of the previous frame - data will be stored in the PBO
+    reset();
+    copyProps(theDataL, theDataR);
+
+    GLubyte* aMap = (GLubyte* )myPboMap.load();
+    size_t anOffset = 0;
+    StImage* aDstViews[2] = {&myDataL, &myDataR};
+    for (size_t aViewId = 0; aViewId < aNbSrcViews; ++aViewId) {
+        for (size_t aPlaneId = 0; aPlaneId < 4; ++aPlaneId) {
+            const StImagePlane& aSrc = aSrcViews[aViewId]->getPlane(aPlaneId);
+            if (aSrc.isNull()) {
+                continue;
+            }
+            anOffset = (anOffset + THE_PBO_PLANE_ALIGN - 1) & ~(THE_PBO_PLANE_ALIGN - 1);
+            GLubyte* aDst = aMap + anOffset;
+            // copy rows normalizing to top row first (same as CPU copy path)
+            const size_t aSrcRowBytes = aSrc.getSizeRowBytes();
+            const size_t aRows        = aSrc.getSizeY();
+            const size_t aRowInc      = aSrc.isTopDown() ? 1 : size_t(-1);
+            size_t aRowFrom = aSrc.isTopDown() ? 0 : (aRows - 1);
+            for (size_t aRow = 0; aRow < aRows; ++aRow, aRowFrom += aRowInc) {
+                stMemCpy(aDst + aRow * aSrcRowBytes,
+                         aSrc.getData(aRowFrom, 0),
+                         aSrcRowBytes);
+            }
+            aDstViews[aViewId]->changePlane(aPlaneId).initWrapper(aSrc.getFormat(), aDst,
+                                                                  aSrc.getSizeX(), aSrc.getSizeY(),
+                                                                  aSrcRowBytes);
+            anOffset += aSrcRowBytes * aRows;
+        }
+    }
+    myIsPboMode = true;
+    myIsPboBusy = true; // publish only after data has been written
+    return true;
+#else
+    (void)theDeviceCaps, (void)theDataL, (void)theDataR, (void)theCubemap;
+    return false;
+#endif
+}
+
+void StGLTextureData::createPboIfNeeded(StGLContext& theCtx) {
+#if !defined(GL_ES_VERSION_2_0)
+    if (!theCtx.getDeviceCaps().hasPersistentPbo
+     || myIsPboMode
+     || myDataL.isNull()
+     || myCubemapFormat == StCubemap_Packed
+     || myCubemapFormat == StCubemap_PackedEAC) {
+        return;
+    }
+    if (myPboId != 0 && !myToResizePbo) {
+        return; // buffer already allocated and fits
+    }
+
+    // compute the required size from CPU-stored planes (both views)
+    const StImage* aViews[2] = {&myDataL, &myDataR};
+    const size_t aNbViews = myDataR.isNull() ? 1 : 2;
+    size_t aNeedBytes = 0;
+    for (size_t aViewId = 0; aViewId < aNbViews; ++aViewId) {
+        for (size_t aPlaneId = 0; aPlaneId < 4; ++aPlaneId) {
+            const StImagePlane& aPlane = aViews[aViewId]->getPlane(aPlaneId);
+            if (aPlane.isNull()) {
+                continue;
+            }
+            aNeedBytes = (aNeedBytes + THE_PBO_PLANE_ALIGN - 1) & ~(THE_PBO_PLANE_ALIGN - 1);
+            aNeedBytes += aPlane.getSizeRowBytes() * aPlane.getSizeY();
+        }
+    }
+    if (aNeedBytes == 0) {
+        return;
+    }
+
+    releasePboOrphans(theCtx);
+
+    if (myPboId != 0) {
+        // resize - wait for the pending upload (may block shortly), then recreate
+        if (myUploadFence != nullptr) {
+            theCtx.core44->glClientWaitSync(myUploadFence, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ULL);
+            theCtx.core44->glDeleteSync(myUploadFence);
+            myUploadFence = nullptr;
+            myIsPboBusy = false;
+        }
+        // deleting a mapped buffer implicitly unmaps it (no explicit glUnmapBuffer needed)
+        theCtx.core44->glDeleteBuffers(1, &myPboId);
+        myPboId = 0;
+        myPboMap = nullptr;
+        myPboBytes = 0;
+    }
+
+    GLuint aNewPboId = 0;
+    theCtx.core44->glGenBuffers(1, &aNewPboId);
+    theCtx.core44->glBindBuffer(GL_PIXEL_UNPACK_BUFFER, aNewPboId);
+    theCtx.core44->glBufferStorage(GL_PIXEL_UNPACK_BUFFER, ptrdiff_t(aNeedBytes), nullptr, THE_PBO_STORAGE_FLAGS);
+    GLenum anErr = theCtx.core44->glGetError();
+    void* aMap = nullptr;
+    if (anErr == GL_NO_ERROR) {
+        aMap  = theCtx.core44->glMapBufferRange(GL_PIXEL_UNPACK_BUFFER, 0, ptrdiff_t(aNeedBytes), THE_PBO_MAP_FLAGS);
+        anErr = theCtx.core44->glGetError();
+    }
+    theCtx.core44->glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    if (anErr != GL_NO_ERROR || aMap == nullptr) {
+        ST_DEBUG_LOG("StGLTextureData - persistently-mapped PBO creation failed");
+        theCtx.core44->glDeleteBuffers(1, &aNewPboId);
+        return;
+    }
+    myPboId = aNewPboId;
+    myPboMap = aMap;
+    myPboBytes = aNeedBytes;
+    myToResizePbo = false;
+#else
+    (void)theCtx;
+#endif
+}
+
+bool StGLTextureData::fillTexturePbo(StGLContext&     theCtx,
+                                     StGLQuadTexture& theQTexture) {
+#if !defined(GL_ES_VERSION_2_0)
+    GLubyte* aMap = (GLubyte* )myPboMap.load();
+    if (aMap == nullptr || myPboId == 0) {
+        myIsPboMode = false;
+        return false;
+    }
+
+    const StImage* aViews[2] = {&myDataL, &myDataR};
+    StGLFrameTextures* aTexViews[2] = {&theQTexture.getBack(StGLQuadTexture::LEFT_TEXTURE),
+                                       &theQTexture.getBack(StGLQuadTexture::RIGHT_TEXTURE)};
+    const size_t aNbViews = myDataR.isNull() ? 1 : 2;
+
+    // record the upload completion fence (covers all reads of the mapped buffer)
+    const auto aRecordFence = [this, &theCtx]() {
+        if (myUploadFence != nullptr) {
+            theCtx.core44->glDeleteSync(myUploadFence);
+            myUploadFence = nullptr;
+        }
+
+        myUploadFence = theCtx.core44->glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    };
+
+    // issue one async DMA transfer per plane (the pointer is a byte offset while the PBO is bound);
+    // on GL error re-issue from host memory, so that the normal path never re-reads the wrappers
+    // (video thread may rewrite the PBO as soon as the fence is confirmed)
+    for (int aPass = 0; aPass < 2; ++aPass) {
+        const bool anUsePbo = (aPass == 0);
+        if (anUsePbo) {
+            theCtx.core44->glBindBuffer(GL_PIXEL_UNPACK_BUFFER, myPboId);
+            theCtx.core44->glFlushMappedBufferRange(GL_PIXEL_UNPACK_BUFFER, 0, ptrdiff_t(myPboBytes.load()));
+        }
+        theCtx.core44->glGetError(); // clear pending errors to not misattribute them
+        for (size_t aViewId = 0; aViewId < aNbViews; ++aViewId) {
+            for (size_t aPlaneId = 0; aPlaneId < 4; ++aPlaneId) {
+                const StImagePlane& aPlane = aViews[aViewId]->getPlane(aPlaneId);
+                StGLFrameTexture& aTexture = aTexViews[aViewId]->getPlane(aPlaneId);
+                if (aPlane.isNull()) {
+                    aTexture.release(theCtx);
+                    continue;
+                }
+                if (!aTexture.isValid()) {
+                    continue;
+                }
+                aTexture.bind(theCtx);
+                GLenum aPixelFormat = GL_RGB;
+                GLenum aDataType    = GL_UNSIGNED_BYTE;
+                if (!StGLTexture::getDataFormat(theCtx, aPlane, aPixelFormat, aDataType)) {
+                    continue;
+                }
+                const size_t aRowBytes   = aPlane.getSizeRowBytes();
+                const size_t aPixelBytes = aPlane.getSizePixelBytes();
+                const size_t anOffset    = size_t((const GLubyte* )aPlane.getData(0, 0) - aMap);
+                const GLsizei aWidth  = GLsizei(stMin(aPlane.getSizeX(), size_t(aTexture.getSizeX())));
+                const GLsizei aHeight = GLsizei(stMin(aPlane.getSizeY(), size_t(aTexture.getSizeY())));
+                // batched upload when GL-computed row stride matches the source one
+                const size_t anAlignment      = stMin(aPlane.getMaxRowAligment(), size_t(8));
+                const size_t aRowBytesAligned = (aRowBytes + anAlignment - 1) & ~(anAlignment - 1);
+                if (aRowBytesAligned == aRowBytes) {
+                    theCtx.core20fwd->glPixelStorei(GL_UNPACK_ALIGNMENT, GLint(anAlignment));
+                    if (theCtx.getDeviceCaps().hasUnpack) {
+                        theCtx.core20fwd->glPixelStorei(GL_UNPACK_ROW_LENGTH, GLint(aRowBytes / aPixelBytes));
+                    }
+                    theCtx.core20fwd->glTexSubImage2D(GL_TEXTURE_2D, 0,
+                                                      0, 0,
+                                                      aWidth, aHeight,
+                                                      aPixelFormat, aDataType,
+                                                      anUsePbo
+                                                          ? (const GLvoid* )anOffset
+                                                          : (const GLvoid* )aPlane.getData(0, 0));
+                    if (theCtx.getDeviceCaps().hasUnpack) {
+                        theCtx.core20fwd->glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+                    }
+                } else {
+                    // row-by-row upload for non-aligned strides
+                    // (any PBO offset is valid with GL_UNPACK_ALIGNMENT = 1)
+                    theCtx.core20fwd->glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+                    for (GLsizei aRow = 0; aRow < aHeight; ++aRow) {
+                        theCtx.core20fwd->glTexSubImage2D(GL_TEXTURE_2D, 0,
+                                                          0, aRow,
+                                                          aWidth, 1,
+                                                          aPixelFormat, aDataType,
+                                                          anUsePbo
+                                                        ? (const GLvoid* )(anOffset + aRow * aRowBytes)
+                                                        : (const GLvoid* )aPlane.getData(aRow, 0));
+                    }
+                }
+            }
+        }
+        aTexViews[0]->unbind(theCtx);
+        if (aNbViews > 1) {
+            aTexViews[1]->unbind(theCtx);
+        }
+        if (anUsePbo) {
+            theCtx.core44->glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        }
+        if (theCtx.core44->glGetError() == GL_NO_ERROR) {
+            break;
+        }
+        if (!anUsePbo) {
+            // uploads fail even from host memory - drop the frame;
+            // fence keeps myIsPboBusy until pass 0 in-flight DMA completes
+            ST_DEBUG_LOG("StGLTextureData - texture upload failure from PBO and host memory, dropping frame");
+            aRecordFence();
+            reset();
+            return true;
+        }
+        ST_DEBUG_LOG("StGLTextureData - PBO upload failure, re-issuing upload from host memory");
+    }
+
+    aRecordFence();
+    if (!myDataL.isNull() && theQTexture.getBack(StGLQuadTexture::LEFT_TEXTURE).isValid()) {
+        setupAttributes(theQTexture.getBack(StGLQuadTexture::LEFT_TEXTURE), myDataL);
+    }
+    if (!myDataR.isNull() && theQTexture.getBack(StGLQuadTexture::RIGHT_TEXTURE).isValid()) {
+        setupAttributes(theQTexture.getBack(StGLQuadTexture::RIGHT_TEXTURE), myDataR);
+    }
+    if (myStParams.get() != nullptr) {
+        myStParams->StereoFormat = mySrcFormat;
+    }
+    return true;
+#else
+    (void)theCtx, (void)theQTexture;
+    return false;
+#endif
+}
+
+void StGLTextureData::checkPboFence(StGLContext& theCtx) {
+#if !defined(GL_ES_VERSION_2_0)
+    if(myUploadFence == nullptr) {
+        myIsPboBusy = false; // no upload pending for this slot
+        return;
+    }
+
+    const GLenum aRes = theCtx.core44->glClientWaitSync(myUploadFence, 0, 0); // non-blocking check
+    if (aRes == GL_ALREADY_SIGNALED
+     || aRes == GL_CONDITION_SATISFIED) {
+        theCtx.core44->glDeleteSync(myUploadFence);
+        myUploadFence = nullptr;
+        myIsPboBusy = false;
+    }
+#else
+    (void)theCtx;
+#endif
+}
+
+void StGLTextureData::checkPboFences(StGLContext& theCtx) {
+#if !defined(GL_ES_VERSION_2_0)
+    releasePboOrphans(theCtx);
+    for (StGLTextureData* anIter = myNext; anIter != nullptr && anIter != this; anIter = anIter->getNext()) {
+        anIter->checkPboFence(theCtx);
+    }
+    checkPboFence(theCtx);
+#else
+    (void)theCtx;
+#endif
 }

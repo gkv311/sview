@@ -14,6 +14,7 @@
 #include <StGLCore/StGLCore44.h>
 #include <StGL/StGLArbFbo.h>
 #include <StGL/StGLTexture.h>
+#include <StGL/StGLEGLImage.h>
 
 #include <StStrings/StDictionary.h>
 #include <StStrings/StLogger.h>
@@ -717,6 +718,10 @@ bool StGLContext::stglInit() {
     const bool hasFBO = isGlGreaterEqual(2, 0)
                      || stglCheckExtension("GL_OES_framebuffer_object");
     myDevCaps.hasUnpack = isGlGreaterEqual(3, 0);
+#if defined(__ANDROID__)
+    extEGLImage = StGLEGLImageFrame::isSupported();
+#endif
+    myDevCaps.hasEGLImageImport = extEGLImage;
 
     if(isGlGreaterEqual(2, 0)) {
         // enable compatible functions
@@ -764,6 +769,7 @@ bool StGLContext::stglInit() {
     arbTexRG    = stglCheckExtension("GL_ARB_texture_rg");
     arbTexFloat = isGlGreaterEqual(3, 0)
                || stglCheckExtension("GL_ARB_texture_float");
+    myDevCaps.hasPersistentPbo = isGlGreaterEqual(4, 4); // || stglCheckExtension("GL_ARB_buffer_storage");
 
     // load OpenGL 1.2 new functions
     has12 = isGlGreaterEqual(1, 2)

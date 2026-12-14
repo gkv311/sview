@@ -423,6 +423,7 @@ void StGLTexture::release(StGLContext& theCtx) {
         myTextureId = NO_TEXTURE;
     }
     mySizeX = mySizeY = 0;
+    myIsEglImageBack = false;
 }
 
 void StGLTexture::bind(StGLContext& theCtx,
@@ -460,8 +461,12 @@ bool StGLTexture::init(StGLContext&   theCtx,
 
     mySizeX = theTextureSizeX;
     mySizeY = theTextureSizeY;
+    if (!create(theCtx, theDataFormat, theData)) {
+        return false;
+    }
 
-    return create(theCtx, theDataFormat, theData);
+    myIsEglImageBack = false;
+    return true;
 }
 
 bool StGLTexture::initBlack(StGLContext&  theCtx,
@@ -479,6 +484,65 @@ bool StGLTexture::initTrash(StGLContext&  theCtx,
                             const GLsizei theTextureSizeX,
                             const GLsizei theTextureSizeY) {
     return init(theCtx, theTextureSizeX, theTextureSizeY, ::getDataFormat(myTextFormat), NULL);
+}
+
+bool StGLTexture::initFromEGLImage(StGLContext&  theCtx,
+                                   void*         theEGLImage,
+                                   const GLsizei theSizeX,
+                                   const GLsizei theSizeY) {
+#if defined(__ANDROID__) && defined(GL_ES_VERSION_2_0)
+    if(theEGLImage == nullptr) {
+        return false;
+    }
+    // check texture size fits dimension maximum
+    const GLint aMaxTexDim = theCtx.getMaxTextureSize();
+    if(theSizeX < 16 || theSizeY < 4) {
+        ST_ERROR_LOG("Texture size X or Y ("  + theSizeX + " x " + theSizeY + ") lesser than minimum dimension (16)!");
+        return false;
+    } else if(theSizeX > aMaxTexDim || theSizeY > aMaxTexDim) {
+        ST_ERROR_LOG("Texture size X/Y (" + theSizeX + " x " + theSizeY + ") greater than maximal dimension (" + aMaxTexDim + ")!");
+        return false;
+    }
+
+    typedef void (*EglImageTargetTexture2D_t)(GLenum theTarget, void* theImage);
+    EglImageTargetTexture2D_t aProc = nullptr;
+    if(!theCtx.stglFindProc("glEGLImageTargetTexture2DOES", aProc)
+    || aProc == nullptr) {
+        ST_ERROR_LOG("glEGLImageTargetTexture2DOES entry point not found!");
+        return false;
+    }
+
+    mySizeX = theSizeX;
+    mySizeY = theSizeY;
+    myHasMipMaps = 0;
+    if(!isValid()) {
+        theCtx.core20fwd->glGenTextures(1, &myTextureId);
+    }
+    bind(theCtx);
+
+    // texture interpolation parameters - could be overridden later
+    theCtx.core20fwd->glTexParameteri(myTarget, GL_TEXTURE_MIN_FILTER, myFilterMin);
+    theCtx.core20fwd->glTexParameteri(myTarget, GL_TEXTURE_MAG_FILTER, myFilterMag);
+    theCtx.core20fwd->glTexParameteri(myTarget, GL_TEXTURE_WRAP_S,     GL_CLAMP_TO_EDGE);
+    theCtx.core20fwd->glTexParameteri(myTarget, GL_TEXTURE_WRAP_T,     GL_CLAMP_TO_EDGE);
+
+    aProc(myTarget, theEGLImage);
+    const GLenum anErr = theCtx.core20fwd->glGetError();
+    if(anErr != GL_NO_ERROR) {
+        ST_ERROR_LOG("glEGLImageTargetTexture2DOES FAILED: " + theCtx.stglErrorToString(anErr) + "!");
+        release(theCtx);
+        return false;
+    }
+    myIsEglImageBack = true;
+    unbind(theCtx);
+    return true;
+#else
+    (void)theCtx;
+    (void)theEGLImage;
+    (void)theSizeX;
+    (void)theSizeY;
+    return false;
+#endif
 }
 
 bool StGLTexture::isProxySuccess(StGLContext& theCtx) {

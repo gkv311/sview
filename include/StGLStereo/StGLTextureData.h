@@ -10,7 +10,12 @@
 #include <StImage/StImage.h>
 #include <StGLStereo/StGLTextureUploadParams.h>
 #include <StGLStereo/StGLQuadTexture.h>
+#include <StGL/StGLEGLImage.h>
 #include <StGL/StGLDeviceCaps.h>
+
+#include <atomic>
+
+typedef struct __GLsync *GLsync;
 
 /**
  * This class represents stereo data for textures
@@ -178,6 +183,66 @@ class StGLTextureData {
                                      const GLfloat       thePixelRatio,
                                      StGLFrameTexture&   theTextureFrame);
 
+    /**
+     * Try storing the frame into AHardwareBuffer(s) imported as EGLImage(s)
+     * (Android zero-copy upload path for mono frames: planar YUV 8/16-bit
+     * with arbitrary chroma decimation and optional alpha, packed RGBA).
+     * @return true if data has been stored into myAhb
+     */
+    ST_LOCAL bool tryUpdateDataAhb(const StGLDeviceCaps& theDeviceCaps,
+                                   const StImage&        theDataL,
+                                   const StImage&        theDataR,
+                                   const StCubemap       theCubemap);
+
+    /**
+     * Attach AHardwareBuffer-backed EGLImage(s) to GL textures (back pair)
+     * instead of uploading pixel data.
+     */
+    ST_LOCAL bool fillTextureAhb(StGLContext&       theCtx,
+                                 StGLFrameTextures& theFrameTextures);
+
+    ST_LOCAL void setupAttributesAhb(StGLFrameTextures& stFrameTextures);
+
+    /**
+     * Snapshot readback from AHardwareBuffer(s).
+     */
+    ST_LOCAL void getCopyAhb(StImage* theDataL) const;
+
+    /**
+     * Try storing the frame into persistently-mapped PBO (desktop zero-stall
+     * upload path): video thread copies planes into the mapped buffer, GL
+     * thread issues async DMA upload from it afterwards. Supports mono and
+     * stereo frames with any format acceptable by the normal upload path.
+     * @return true if data has been stored into the mapped PBO
+     */
+    ST_LOCAL bool tryUpdateDataPbo(const StGLDeviceCaps& theDeviceCaps,
+                                   const StImage&        theDataL,
+                                   const StImage&        theDataR,
+                                   const StCubemap       theCubemap);
+
+    /**
+     * Upload frame from the mapped PBO as a single DMA transfer per plane.
+     * @return true when all planes have been uploaded
+     */
+    ST_LOCAL bool fillTexturePbo(StGLContext&     theCtx,
+                                 StGLQuadTexture& theQTexture);
+
+    /**
+     * (Re)create the PBO sized for currently held CPU-stored data
+     * (GL thread, called when preparing a new CPU-stored frame).
+     */
+    ST_LOCAL void createPboIfNeeded(StGLContext& theCtx);
+
+    /**
+     * Release the PBO upload fence of this slot when signaled (non-blocking).
+     */
+    ST_LOCAL void checkPboFence(StGLContext& theCtx);
+
+    /**
+     * Check upload fences of all slots in the ring (GL thread).
+     */
+    ST_LOCAL void checkPboFences(StGLContext& theCtx);
+
         private:
 
     StGLTextureData* myPrev = nullptr; //!< pointer to previous item in the list
@@ -188,6 +253,17 @@ class StGLTextureData {
     StImage  myDataPair;
     StImage  myDataL;
     StImage  myDataR;
+
+    StGLEGLImageFrame myAhb;               //!< AHardwareBuffer planes imported as EGLImage (Android)
+    bool              myIsAhbMode = false; //!< data is stored in myAhb (myDataL/R are empty)
+
+    GLuint              myPboId = 0;             //!< persistently-mapped pixel buffer (desktop)
+    std::atomic<void*>  myPboMap{nullptr};       //!< persistent mapping (written by video thread)
+    std::atomic<size_t> myPboBytes{0};           //!< allocated buffer size in bytes
+    GLsync              myUploadFence = nullptr; //!< GLsync recorded after PBO upload
+    std::atomic<bool>   myIsPboBusy{false};      //!< PBO holds data with pending/in-flight upload
+    std::atomic<bool>   myToResizePbo{false};    //!< stored frame does not fit - (re)create PBO
+    bool                myIsPboMode = false;     //!< data is stored in mapped PBO (myDataL/R are wrappers)
 
     std::shared_ptr<StStereoParams> myStParams;
     double                   myPts = 0.0; //!< presentation timestamp

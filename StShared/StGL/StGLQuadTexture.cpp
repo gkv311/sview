@@ -93,8 +93,9 @@ void StGLFrameTextures::preparePlane(StGLContext&  theCtx,
                                      const GLenum  theTarget) {
 
     StGLFrameTexture& aPlane = myTextures[thePlaneId];
-    if(aPlane.getTextureFormat() != theInternalFormat
-    || aPlane.getTarget()        != theTarget) {
+    if (aPlane.isEglImageBacked()
+     || aPlane.getTextureFormat() != theInternalFormat
+     || aPlane.getTarget()        != theTarget) {
         // wrong texture format
         aPlane.release(theCtx);
         aPlane.setTextureFormat(theInternalFormat);

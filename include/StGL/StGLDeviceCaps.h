@@ -26,6 +26,18 @@ struct StGLDeviceCaps {
     bool hasUnpack = true;
 
     /**
+     * Device support importing AHardwareBuffer-backed EGLImage as GL texture.
+     * Android 8.0+ (API 26) with GL_OES_EGL_image and proper EGL extensions.
+     */
+    bool hasEGLImageImport = false;
+
+    /**
+     * Device support persistently-mapped pixel buffers (GL_ARB_buffer_storage
+     * or OpenGL 4.4+) for zero-stall streaming upload on desktop OpenGL.
+     */
+    bool hasPersistentPbo = false;
+
+    /**
      * Return TRUE if image format can be uploaded into OpenGL texture.
      */
     ST_LOCAL bool isSupportedFormat(StImagePlane::ImgFormat theFormat) const { return mySupportedFormats[theFormat]; }

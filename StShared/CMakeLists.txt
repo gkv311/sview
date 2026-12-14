@@ -19,6 +19,7 @@ set (USED_SRCFILES
   StFT/StFTLibrary.cpp
   StGL/StGLCircle.cpp
   StGL/StGLContext.cpp
+  StGL/StGLEGLImage.cpp
   StGL/StGLFont.cpp
   StGL/StGLFontEntry.cpp
   StGL/StGLFontManager.cpp
@@ -120,6 +121,7 @@ set (USED_INCFILES
   ../include/StGL/StGLContext.h
   ../include/StGL/StGLDeviceCaps.h
   ../include/StGL/StGLEnums.h
+  ../include/StGL/StGLEGLImage.h
   ../include/StGL/StGLExt.h
   ../include/StGL/StGLFont.h
   ../include/StGL/StGLFontEntry.h

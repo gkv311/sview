@@ -80,6 +80,14 @@ class StGLTexture : public StGLResource {
     }
 
     /**
+     * Return TRUE if texture storage is imported EGLImage (like AHardwareBuffer).
+     * Such texture cannot be uploaded by TexImage/TexSubImage calls and should be re-created from scratch.
+     */
+    ST_LOCAL bool isEglImageBacked() const {
+         return myIsEglImageBack;
+    }
+
+    /**
      * Target - GL_TEXTURE_2D or GL_TEXTURE_CUBE_MAP.
      * 2D texture by default.
      */
@@ -132,6 +140,21 @@ class StGLTexture : public StGLResource {
     ST_CPPEXPORT bool initTrash(StGLContext&  theCtx,
                                 const GLsizei theTextureSizeX,
                                 const GLsizei theTextureSizeY);
+
+    /**
+     * Attach EGLImage as texture storage - no pixel data upload
+     * (Android zero-copy import via glEGLImageTargetTexture2DOES).
+     * Creates GL texture object when uninitialized.
+     * @param theCtx      current context
+     * @param theEGLImage EGLImage handle (imported AHardwareBuffer)
+     * @param theSizeX    image width in pixels
+     * @param theSizeY    image height in pixels
+     * @return true on success
+     */
+    ST_CPPEXPORT bool initFromEGLImage(StGLContext&  theCtx,
+                                       void*         theEGLImage,
+                                       const GLsizei theSizeX,
+                                       const GLsizei theSizeY);
 
     /**
      * Bind the texture to specified unit.
@@ -248,6 +271,7 @@ class StGLTexture : public StGLResource {
     GLenum  myFilterMin = 0;          //!< current minify  texture filter (GL_TEXTURE_MIN_FILTER)
     GLenum  myFilterMag = 0;          //!< current magnify texture filter (GL_TEXTURE_MAG_FILTER)
     int     myHasMipMaps = false;     //!< indicates if mip levels have been generated
+    bool    myIsEglImageBack = false; //!< texture storage is imported from EGLImage (AHardwareBuffer)
 
         private:
 
