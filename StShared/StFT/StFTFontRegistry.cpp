@@ -20,8 +20,12 @@ namespace {
     static const StFTFontFamily THE_NO_FAMILY;
 }
 
-StFTFontRegistry::StFTFontRegistry() {
-    myFTLib = new StFTLibrary();
+StFTFontRegistry::StFTFontRegistry(const std::shared_ptr<StFTLibrary>& theFTLib)
+: myFTLib(theFTLib) {
+    if (myFTLib.get() == nullptr) {
+        myFTLib = std::make_shared<StFTLibrary>();
+    }
+
     myExtensions.push_back("ttf");
     myExtensions.push_back("ttc");
     myExtensions.push_back("otf");

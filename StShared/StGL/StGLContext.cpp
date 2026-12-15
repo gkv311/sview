@@ -27,6 +27,10 @@
     #include <OpenGL/OpenGL.h>
     #include <ApplicationServices/ApplicationServices.h>
 #elif defined(ST_HAVE_EGL) || defined(__ANDROID__)
+    #if defined(__linux__) && !defined(EGL_NO_X11)
+        // exclude X11 from EGL native types on Linux desktop (Wayland build)
+        #define EGL_NO_X11
+    #endif
     #include <EGL/egl.h>
 #elif !defined(_WIN32)
     #include <GL/glx.h> // glXGetProcAddress()
@@ -489,7 +493,7 @@ void StGLContext::stglFullInfo(StDictionary& theMap) const {
 #endif
 #endif
 
-#if !defined(GL_ES_VERSION_2_0) && !defined(__APPLE__) && !defined(_WIN32)
+#if !defined(GL_ES_VERSION_2_0) && !defined(__APPLE__) && !defined(_WIN32) && !defined(ST_HAVE_EGL)
     // GLX_RENDERER_VENDOR_ID_MESA
     if(myFuncs->glXQueryCurrentRendererIntegerMESA != NULL) {
         unsigned int aVMemMiB = 0;

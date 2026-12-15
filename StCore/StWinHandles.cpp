@@ -15,6 +15,10 @@
 #include <StThreads/StThread.h>
 #include <StStrings/StLogger.h>
 
+#if defined(ST_HAVE_WAYLAND)
+#include <sys/mman.h>
+#endif
+
 #if defined(ST_HAVE_EGL) || defined(__ANDROID__)
 
 /**
@@ -78,28 +82,31 @@ StWinGlrc::StWinGlrc(EGLDisplay theDisplay,
                      const bool theDebugCtx,
                      int8_t     theGlColorSize,
                      int8_t     theGlDepthSize,
-                     int8_t     theGlStencilSize)
-: myDisplay(theDisplay),
-  myConfig(NULL),
-  myRC(EGL_NO_CONTEXT) {
+                     int8_t     theGlStencilSize,
+                     EGLContext theShareCtx,
+                     const bool theToOwnDisplay)
+: myEglDisplay(theDisplay),
+  myEglConfig(NULL),
+  myEglRC(EGL_NO_CONTEXT),
+  myOwnDisplay(theToOwnDisplay && theShareCtx == EGL_NO_CONTEXT) {
     if(theDisplay == EGL_NO_DISPLAY) {
         return;
     }
 
     EGLint aVerMajor = 0; EGLint aVerMinor = 0;
-    if(eglInitialize(myDisplay, &aVerMajor, &aVerMinor) != EGL_TRUE) {
+    if(eglInitialize(myEglDisplay, &aVerMajor, &aVerMinor) != EGL_TRUE) {
         ST_ERROR_LOG("EGL, FAILED to initialize Display");
         return;
     }
 
     ST_DEBUG_LOG("EGL info\n"
-               + "  Version:     " + aVerMajor + "." + aVerMinor + " (" + eglQueryString(myDisplay, EGL_VERSION) + ")\n"
-               + "  Vendor:      " + eglQueryString(myDisplay, EGL_VENDOR) + "\n"
-               + "  Client APIs: " + eglQueryString(myDisplay, EGL_CLIENT_APIS) + "\n"
-               + "  Extensions:  " + eglQueryString(myDisplay, EGL_EXTENSIONS));
+               + "  Version:     " + aVerMajor + "." + aVerMinor + " (" + eglQueryString(myEglDisplay, EGL_VERSION) + ")\n"
+               + "  Vendor:      " + eglQueryString(myEglDisplay, EGL_VENDOR) + "\n"
+               + "  Client APIs: " + eglQueryString(myEglDisplay, EGL_CLIENT_APIS) + "\n"
+               + "  Extensions:  " + eglQueryString(myEglDisplay, EGL_EXTENSIONS));
 
-    myConfig = chooseEglSurfConfig(myDisplay, theDebugCtx, theGlColorSize, theGlDepthSize, theGlStencilSize);
-    if(myConfig == NULL) {
+    myEglConfig = chooseEglSurfConfig(myEglDisplay, theDebugCtx, theGlColorSize, theGlDepthSize, theGlStencilSize);
+    if(myEglConfig == NULL) {
         ST_ERROR_LOG("EGL, eglChooseConfig FAILED");
         return;
     }
@@ -148,7 +155,7 @@ StWinGlrc::StWinGlrc(EGLDisplay theDisplay,
     #define ST_EGL_CONTEXT_RELEASE_BEHAVIOR_NONE_KHR  0x0000
     #define ST_EGL_CONTEXT_RELEASE_BEHAVIOR_FLUSH_KHR 0x2098
 
-    const char* anEglExts = eglQueryString(myDisplay, EGL_EXTENSIONS);
+    const char* anEglExts = eglQueryString(myEglDisplay, EGL_EXTENSIONS);
     if(StGLContext::stglCheckExtension(anEglExts, "EGL_KHR_create_context")) {
         const bool khrFlushControl = StGLContext::stglCheckExtension(anEglExts, "EGL_KHR_context_flush_control");
         const EGLint anEglCtxAttribs[] = {
@@ -161,10 +168,10 @@ StWinGlrc::StWinGlrc(EGLDisplay theDisplay,
             EGL_NONE
         };
 
-        myRC = eglCreateContext(myDisplay, myConfig, EGL_NO_CONTEXT, anEglCtxAttribs);
+        myEglRC = eglCreateContext(myEglDisplay, myEglConfig, theShareCtx, anEglCtxAttribs);
     }
 
-    if(myRC == EGL_NO_CONTEXT) {
+    if(myEglRC == EGL_NO_CONTEXT) {
     #if defined(GL_ES_VERSION_2_0)
         EGLint anEglCtxAttribs[] = {
             EGL_CONTEXT_CLIENT_VERSION, 2,
@@ -173,7 +180,7 @@ StWinGlrc::StWinGlrc(EGLDisplay theDisplay,
     #else
         EGLint* anEglCtxAttribs = NULL;
     #endif
-        myRC = eglCreateContext(myDisplay, myConfig, EGL_NO_CONTEXT, anEglCtxAttribs);
+        myEglRC = eglCreateContext(myEglDisplay, myEglConfig, theShareCtx, anEglCtxAttribs);
     /*#if defined(GL_ES_VERSION_2_0)
         if(myRC == EGL_NO_CONTEXT) {
             myRC = eglCreateContext(myDisplay, myConfig, EGL_NO_CONTEXT, NULL);
@@ -184,41 +191,26 @@ StWinGlrc::StWinGlrc(EGLDisplay theDisplay,
     #endif*/
     }
 
-    if(myRC == EGL_NO_CONTEXT) {
+    if(myEglRC == EGL_NO_CONTEXT) {
         ST_ERROR_LOG("EGL, eglCreateContext FAILED");
     }
 }
 
-StWinGlrc::~StWinGlrc() {
-    if(myRC != EGL_NO_CONTEXT) {
-        if(eglMakeCurrent(myDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE) {
-            ST_DEBUG_LOG("EGL, FAILED to release OpenGL context");
-        }
-        eglDestroyContext(myDisplay, myRC);
-        myRC = EGL_NO_CONTEXT;
-    }
-
-    if(myDisplay != EGL_NO_DISPLAY) {
-        if(eglTerminate(myDisplay) != EGL_TRUE) {
-            ST_ERROR_LOG("EGL, eglTerminate FAILED");
-        }
-        myDisplay = EGL_NO_DISPLAY;
-    }
-}
-
 bool StWinGlrc::makeCurrent(EGLSurface theSurface) {
-    if(myRC == EGL_NO_CONTEXT) {
+    if(myEglRC == EGL_NO_CONTEXT) {
         return false;
     }
 
     // some drivers crash when trying to make current EGL_NO_SURFACE within proper EGLContext
     EGLContext aCtx = theSurface != EGL_NO_SURFACE
-                    ? myRC
+                    ? myEglRC
                     : EGL_NO_CONTEXT;
-    return eglMakeCurrent(myDisplay, theSurface, theSurface, aCtx) == EGL_TRUE;
+    return eglMakeCurrent(myEglDisplay, theSurface, theSurface, aCtx) == EGL_TRUE;
 }
 
-#elif defined(_WIN32)
+#endif
+
+#if defined(_WIN32)
 
 static PIXELFORMATDESCRIPTOR THE_PIXELFRMT_DOUBLE = {
     sizeof(PIXELFORMATDESCRIPTOR),   // Size Of This Pixel Format Descriptor
@@ -255,24 +247,9 @@ bool StWinGlrc::makeCurrent(HDC theDC) {
     return wglMakeCurrent(theDC, myRC) == TRUE;
 }
 
-StWinGlrc::~StWinGlrc() {
-    if(myRC == NULL) {
-        return;
-    }
+#endif
 
-    if(wglMakeCurrent(NULL, NULL) == FALSE) {
-        // this is not a problem in most cases;
-        // also this happens when wglMakeCurrent(NULL, NULL) called twice
-        //ST_DEBUG_LOG("WinAPI, FAILED to release DC and RC contexts");
-    }
-
-    //ST_ASSERT_SLIP(wglDeleteContext(myRC) != FALSE, "WinAPI, FAILED to delete RC", return);
-    if(wglDeleteContext(myRC) == FALSE) {
-        ST_ERROR_LOG("WinAPI, FAILED to delete RC");
-    }
-}
-
-#else
+#if !defined(_WIN32) && (!defined(ST_HAVE_EGL) && !defined(__ANDROID__) || defined(ST_WINDOW_BOTH))
 
   // GLX_ARB_create_context
 #ifndef GLX_CONTEXT_MAJOR_VERSION_ARB
@@ -318,24 +295,81 @@ StWinGlrc::StWinGlrc(StHandle<StXDisplay>& theDisplay,
     }
 }
 
-StWinGlrc::~StWinGlrc() {
-    if(myRC == NULL) {
-        return;
-    }
-
-    // release active context
-    if(!glXMakeCurrent(myDisplay, None, NULL)) {
-        ST_DEBUG_LOG("X, FAILED to release OpenGL context");
-    }
-    glXDestroyContext(myDisplay, myRC);
-}
-
 bool StWinGlrc::makeCurrent(GLXDrawable theDrawable) {
     return myRC != NULL
         && glXMakeCurrent(myDisplay, theDrawable, myRC) == True;
 }
 
 #endif
+
+StWinGlrc::~StWinGlrc() {
+#if defined(_WIN32)
+    if (myRC == NULL) {
+        return;
+    }
+
+    if (wglMakeCurrent(NULL, NULL) == FALSE) {
+        // this is not a problem in most cases;
+        // also this happens when wglMakeCurrent(NULL, NULL) called twice
+        //ST_DEBUG_LOG("WinAPI, FAILED to release DC and RC contexts");
+    }
+
+    //ST_ASSERT_SLIP(wglDeleteContext(myRC) != FALSE, "WinAPI, FAILED to delete RC", return);
+    if (wglDeleteContext(myRC) == FALSE) {
+        ST_ERROR_LOG("WinAPI, FAILED to delete RC");
+    }
+#elif defined(ST_WINDOW_BOTH)
+    if (myEglRC != EGL_NO_CONTEXT) {
+        if (eglMakeCurrent(myEglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE) {
+            ST_DEBUG_LOG("EGL, FAILED to release OpenGL context");
+        }
+        eglDestroyContext(myEglDisplay, myEglRC);
+        myEglRC = EGL_NO_CONTEXT;
+    }
+
+    if (myOwnDisplay && myEglDisplay != EGL_NO_DISPLAY) {
+        if (eglTerminate(myEglDisplay) != EGL_TRUE) {
+            ST_ERROR_LOG("EGL, eglTerminate FAILED");
+        }
+        myEglDisplay = EGL_NO_DISPLAY;
+    }
+
+    if(myRC == NULL) {
+        return;
+    }
+
+    // release active context
+    if (!glXMakeCurrent(myDisplay, None, NULL)) {
+        ST_DEBUG_LOG("X, FAILED to release OpenGL context");
+    }
+    glXDestroyContext(myDisplay, myRC);
+#elif defined(ST_HAVE_EGL) || defined(__ANDROID__)
+    if (myEglRC != EGL_NO_CONTEXT) {
+        if (eglMakeCurrent(myEglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE) {
+            ST_DEBUG_LOG("EGL, FAILED to release OpenGL context");
+        }
+        eglDestroyContext(myEglDisplay, myEglRC);
+        myEglRC = EGL_NO_CONTEXT;
+    }
+
+    if (myOwnDisplay && myEglDisplay != EGL_NO_DISPLAY) {
+        if (eglTerminate(myEglDisplay) != EGL_TRUE) {
+            ST_ERROR_LOG("EGL, eglTerminate FAILED");
+        }
+        myEglDisplay = EGL_NO_DISPLAY;
+    }
+#else
+    if (myRC == NULL) {
+        return;
+    }
+
+    // release active context
+    if (!glXMakeCurrent(myDisplay, None, NULL)) {
+        ST_DEBUG_LOG("X, FAILED to release OpenGL context");
+    }
+    glXDestroyContext(myDisplay, myRC);
+#endif
+}
 
 StWinHandles::StWinHandles()
 #ifdef _WIN32
@@ -354,7 +388,30 @@ StWinHandles::~StWinHandles() {
 }
 
 void StWinHandles::glSwap() {
-#if defined(ST_HAVE_EGL) || defined(__ANDROID__)
+#if defined(ST_WINDOW_BOTH)
+    if (!stWlDisplay.isNull()) {
+        // eglSwapBuffers() would hang up on unmapped window and fails with EGL_BAD_SURFACE
+        // when the swapped surface is not bound to the current context
+        if (isMapped
+        && eglSurface != EGL_NO_SURFACE
+        && hRC->makeCurrent(eglSurface)) {
+            eglSwapBuffers(hRC->getDisplay(), eglSurface);
+        }
+        return;
+    }
+    if(!stXDisplay.isNull()
+    && hRC->makeCurrent(hWindowGl)) { // if GL rendering context is bound to another drawable - we got BadMatch error
+        glXSwapBuffers(stXDisplay->hDisplay, hWindowGl);
+    }
+#elif defined(ST_HAVE_WAYLAND)
+    // eglSwapBuffers() would hang up on unmapped window and fails with EGL_BAD_SURFACE
+    // when the swapped surface is not bound to the current context
+    if (isMapped
+    && eglSurface != EGL_NO_SURFACE
+    && hRC->makeCurrent(eglSurface)) {
+        eglSwapBuffers(hRC->getDisplay(), eglSurface);
+    }
+#elif defined(ST_HAVE_EGL) || defined(__ANDROID__)
     if(eglSurface != EGL_NO_SURFACE) {
         eglSwapBuffers(hRC->getDisplay(), eglSurface);
     }
@@ -371,7 +428,17 @@ void StWinHandles::glSwap() {
 }
 
 bool StWinHandles::glMakeCurrent() {
-#if defined(ST_HAVE_EGL) || defined(__ANDROID__)
+#if defined(ST_WINDOW_BOTH)
+    if (!stWlDisplay.isNull()) {
+        if(eglSurface != EGL_NO_SURFACE && !hRC.isNull()) {
+            return hRC->makeCurrent(eglSurface);
+        }
+        return false;
+    }
+    if (!stXDisplay.isNull() && !hRC.isNull()) {
+        return hRC->makeCurrent(hWindowGl);
+    }
+#elif defined(ST_HAVE_EGL) || defined(__ANDROID__)
     if(eglSurface != EGL_NO_SURFACE
     && !hRC.isNull()) {
         return hRC->makeCurrent(eglSurface);
@@ -556,6 +623,9 @@ int StWinHandles::glCreateContext(StWinHandles*    theSlave,
     (void )theIsQuadStereo;
     // create an OpenGL rendering context
 #if defined(ST_HAVE_EGL) || defined(__ANDROID__)
+  #if defined(ST_WINDOW_BOTH)
+    if (!stWlDisplay.isNull()) {
+  #endif
     // GL context is created beforehand for EGL
     ST_GL_ERROR_CHECK(!hRC.isNull() && hRC->isValid(),
                       STWIN_ERROR_X_GLRC_CREATE, "EGL, could not create rendering context for Master");
@@ -567,21 +637,43 @@ int StWinHandles::glCreateContext(StWinHandles*    theSlave,
     ANativeWindow_setBuffersGeometry(hWindowGl, 0, 0, aFormat);
 #endif
 
+#if defined(ST_HAVE_WAYLAND)
+    eglSurface = eglCreateWindowSurface(hRC->getDisplay(), hRC->getConfig(), (EGLNativeWindowType )hWlEglWindow.get(), NULL);
+    if (theSlave != nullptr) {
+        // Similarly to GLX path, use a separated context with shared resources
+        // instead of bouncing a single context between two drawables.
+        theSlave->hRC = new StWinGlrc(hRC->getDisplay(), theDebugCtx,
+                                      theColorSize, theDepthSize, theStencilSize,
+                                      hRC->getEglContext());
+        theSlave->eglSurface = eglCreateWindowSurface(hRC->getDisplay(), hRC->getConfig(), (EGLNativeWindowType )theSlave->hWlEglWindow.get(), NULL);
+#else
     eglSurface = eglCreateWindowSurface(hRC->getDisplay(), hRC->getConfig(), hWindowGl, NULL);
     if(theSlave != NULL) {
         theSlave->hRC = hRC;
         theSlave->eglSurface = eglCreateWindowSurface(hRC->getDisplay(), hRC->getConfig(), theSlave->hWindowGl, NULL);
+#endif
 
         // bind the rendering context to the window
-        ST_GL_ERROR_CHECK(hRC->makeCurrent(theSlave->eglSurface),
+        ST_GL_ERROR_CHECK(theSlave->hRC->makeCurrent(theSlave->eglSurface),
                           STWIN_ERROR_X_GLRC_CREATE, "EGL, Can't activate Slave GL Rendering Context");
+        // the slave subsurface can lie outside of the parent window bounds where
+        // some compositors never deliver frame callbacks,
+        // hanging up eglSwapBuffers() with non-zero swap interval;
+        // the master surface paces rendering anyway
+        eglSwapInterval(hRC->getDisplay(), 0);
     }
 
     // bind the rendering context to the window
     ST_GL_ERROR_CHECK(hRC->makeCurrent(eglSurface),
                       STWIN_ERROR_X_GLRC_CREATE, "EGL, Can't activate Master GL Rendering Context");
     return STWIN_INIT_SUCCESS;
-#else // GLX
+  #if defined(ST_WINDOW_BOTH)
+    }
+  #endif
+#endif // GLX or EGL
+
+#if (!defined(ST_HAVE_EGL) && !defined(__ANDROID__)) || defined(ST_WINDOW_BOTH)
+    // GLX path for the Xlib window
     hRC = new StWinGlrc(stXDisplay, theDebugCtx);
     ST_GL_ERROR_CHECK(hRC->isValid(),
                       STWIN_ERROR_X_GLRC_CREATE, "GLX, could not create rendering context for Master");
@@ -672,6 +764,69 @@ bool StWinHandles::close() {
 
 #if defined(__ANDROID__)
     //
+#elif defined(ST_WINDOW_BOTH)
+    if (!stWlDisplay.isNull()) {
+        // destruct Wayland objects in reversed order of creation
+        hXdgDecor.reset();
+        hXdgTop.reset();
+        hXdgSurface.reset();
+        hWlContentSub.reset();
+        hWlSubsurface.reset();
+        hRC.nullify(); // release EGL context and display before wl_display disconnection
+        hWlEglWindow.reset();
+        hWindowContent.reset();
+        hWlSurface.reset();
+        if (wlFrameMap != nullptr && wlFrameSize > 0) {
+            ::munmap(wlFrameMap, (size_t )wlFrameSize);
+        }
+        wlFrameMap  = nullptr;
+        wlFrameSize = 0;
+        hWlFrameBuf.reset();
+        hWlFramePool.reset();
+        stWlDisplay.nullify();
+    } else if (!stXDisplay.isNull()) {
+        // close x-server windows
+        if (hWindowGl != 0) {
+            XUnmapWindow(stXDisplay->hDisplay, hWindowGl);
+            XDestroyWindow(stXDisplay->hDisplay, hWindowGl);
+            hWindowGl = 0;
+        }
+        if (hWindow != 0) {
+            XUnmapWindow(stXDisplay->hDisplay, hWindow);
+            XDestroyWindow(stXDisplay->hDisplay, hWindow);
+            hWindow = 0;
+        }
+        if (iconImage != 0) {
+            XFreePixmap(stXDisplay->hDisplay, iconImage);
+            iconImage = 0;
+        }
+        if (iconShape != 0) {
+            XFreePixmap(stXDisplay->hDisplay, iconShape);
+            iconShape = 0;
+        }
+
+        // close x-server connection
+        stXDisplay.nullify();
+    }
+#elif defined(ST_HAVE_WAYLAND)
+    // destruct Wayland objects in reversed order of creation
+    hXdgDecor.reset();
+    hXdgTop.reset();
+    hXdgSurface.reset();
+    hWlContentSub.reset();
+    hWlSubsurface.reset();
+    hRC.nullify(); // release EGL context and display before wl_display disconnection
+    hWlEglWindow.reset();
+    hWindowContent.reset();
+    hWlSurface.reset();
+    if (wlFrameMap != nullptr && wlFrameSize > 0) {
+        ::munmap(wlFrameMap, (size_t )wlFrameSize);
+    }
+    wlFrameMap  = nullptr;
+    wlFrameSize = 0;
+    hWlFrameBuf.reset();
+    hWlFramePool.reset();
+    stWlDisplay.nullify();
 #else
     if(!stXDisplay.isNull()) {
         // close x-server windows
@@ -795,7 +950,7 @@ bool StWinHandles::destroyWindow(HWND& theWindow) {
 
 #elif defined(__ANDROID__)
     //
-#else
+#elif !defined(ST_HAVE_WAYLAND) || defined(ST_WINDOW_BOTH)
 
 void StWinHandles::setupXDND() {
     Atom aVersion = 5;

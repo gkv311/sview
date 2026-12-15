@@ -90,11 +90,18 @@ class StSearchMonitors {
     ST_LOCAL static void setupGlobalDisplay(const StMonitor& theDisplay);
     friend class StAndroidGlue;
 #elif defined(__linux__)
+    #if defined(ST_HAVE_WAYLAND)
+    /**
+     * Function retrieves displays' configuration from Wayland outputs
+     */
+    ST_LOCAL void findMonitorsWayland();
+    #else
     /**
      * Function retrieves displays' configuration from XRandr extension
      */
     ST_LOCAL void findMonitorsXRandr();
     ST_LOCAL static bool getXRootSize(int& sizeX, int& sizeY);
+    #endif
 #endif
 
     /**

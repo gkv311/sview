@@ -99,6 +99,13 @@ const char* StWindow::getRendererId() const {
 }
 
 const char* StWindow::getDeviceId() const {
+#if defined(ST_WINDOW_BOTH)
+    switch (myWin->myBackend) {
+        case ST_WIN_BACKEND_X11:     return "X11";
+        case ST_WIN_BACKEND_WAYLAND: return "Wayland";
+        default: break;
+    }
+#endif
     return "NONE";
 }
 
@@ -106,12 +113,29 @@ StString StWindow::getRendererAbout() const {
     return "StWindow";
 }
 
-bool StWindow::setDevice(const StString& ) {
+bool StWindow::setDevice(const StString& theDevice) {
+#if defined(ST_WINDOW_BOTH)
+    return myWin->switchBackend(theDevice);
+#else
+    (void )theDevice;
     return false;
+#endif
 }
 
-void StWindow::getDevices(StOutDevicesList& ) const {
-    //
+void StWindow::getDevices(StOutDevicesList& theList) const {
+#if defined(ST_WINDOW_BOTH)
+    for(int anIter = 0; anIter < 2; ++anIter) {
+        std::shared_ptr<StOutDevice> aDev(new StOutDevice());
+        aDev->PluginId = getRendererId();
+        aDev->DeviceId = (anIter == 0 ? "X11" : "Wayland");
+        aDev->Name     = (anIter == 0 ? "X11 (Xlib)" : "Wayland");
+        aDev->Desc     = (anIter == 0 ? "X Window System" : "Wayland display server");
+        aDev->Priority = ST_DEVICE_SUPPORT_FULL;
+        theList.push_back(aDev);
+    }
+#else
+    (void )theList;
+#endif
 }
 
 void StWindow::getOptions(StParamsList& ) const {
@@ -374,6 +398,15 @@ void* StWindow::getNativeOglWin() const {
     return (void* )myWin->myMaster.hWindow;
 #elif defined(__ANDROID__)
     return (void* )myWin->myMaster.hWindowGl;
+#elif defined(__linux__) && defined(ST_HAVE_WAYLAND)
+#if defined(ST_WINDOW_BOTH)
+    if(!myWin->myMaster.stWlDisplay.isNull()) {
+        return (void* )myWin->myMaster.hWlEglWindow.get();
+    }
+    return (void* )myWin->myMaster.hWindowGl;
+#else
+    return (void* )myWin->myMaster.hWlEglWindow.get();
+#endif
 #elif defined(__linux__)
     return (void* )myWin->myMaster.hWindowGl;
 #else

@@ -9,6 +9,11 @@
 #include <StFile/StFileNode.h>
 #include <StStrings/StLogger.h>
 
+#include <ft2build.h>
+#include FT_OUTLINE_H
+
+#include <cmath>
+
 StFTFont::StFTFont(const std::shared_ptr<StFTLibrary>& theFTLib)
 : myFTLib(theFTLib),
   myLoadFlags(FT_LOAD_NO_HINTING | FT_LOAD_TARGET_NORMAL) {
@@ -276,6 +281,104 @@ bool StFTFont::renderGlyphNotdef() {
     }
 
     return wrapGlyphBitmap(myFTFace->glyph->bitmap, myGlyphImg);
+}
+
+bool StFTFont::renderContours(const std::shared_ptr<StFTLibrary>& theLib,
+                              const std::vector<std::vector<StPointD_t>>& theContours,
+                              std::vector<uint8_t>& theCoverage,
+                              StRect<int>& theRect) {
+    theCoverage.clear();
+    if (theLib.get() == nullptr || !theLib->isValid()) {
+        return false;
+    }
+
+    // compute the bounding box over non-degenerate contours
+    size_t aNbPoints = 0;
+    double aXMin = 0.0, aYMin = 0.0, aXMax = 0.0, aYMax = 0.0;
+    bool isFirst = true;
+    for (size_t aContourIter = 0; aContourIter < theContours.size(); ++aContourIter) {
+        const std::vector<StPointD_t>& aContour = theContours[aContourIter];
+        if (aContour.size() < 3) {
+            continue;
+        }
+        aNbPoints += aContour.size();
+        for (size_t aPtIter = 0; aPtIter < aContour.size(); ++aPtIter) {
+            const StPointD_t& aPt = aContour[aPtIter];
+            if (isFirst) {
+                aXMin = aXMax = aPt.x();
+                aYMin = aYMax = aPt.y();
+                isFirst = false;
+            } else {
+                aXMin = stMin(aXMin, aPt.x());
+                aYMin = stMin(aYMin, aPt.y());
+                aXMax = stMax(aXMax, aPt.x());
+                aYMax = stMax(aYMax, aPt.y());
+            }
+        }
+    }
+    if (isFirst || aNbPoints < 3 || aNbPoints > 32000) {
+        return false;
+    }
+
+    // expand the bounding box by one pixel margins for anti-aliasing
+    const int aLeft = int(std::floor(aXMin)) - 1;
+    const int aTop  = int(std::floor(aYMin)) - 1;
+    const int aW    = int(std::ceil(aXMax)) - aLeft + 1;
+    const int aH    = int(std::ceil(aYMax)) - aTop + 1;
+    if (aW < 1 || aH < 1) {
+        return false;
+    }
+
+    FT_Outline anOutline;
+    stMemZero(&anOutline, sizeof(anOutline));
+    // types have been changed between FreeType versions
+    typedef std::remove_reference<decltype(*anOutline.tags)>::type     TagType;
+    typedef std::remove_reference<decltype(*anOutline.contours)>::type ContourType;
+
+    // build the outline in 26.6 fixed point coordinates with Y axis flipped up
+    std::vector<FT_Vector> aPoints;
+    std::vector<TagType>   aTags;
+    std::vector<ContourType>  aEnds;
+    aPoints.reserve(aNbPoints);
+    aTags.reserve(aNbPoints);
+    const double aYBottom = double(aTop + aH);
+    for (size_t aContourIter = 0; aContourIter < theContours.size(); ++aContourIter) {
+        const std::vector<StPointD_t>& aContour = theContours[aContourIter];
+        if (aContour.size() < 3) {
+            continue;
+        }
+        for (size_t aPtIter = 0; aPtIter < aContour.size(); ++aPtIter) {
+            const StPointD_t& aPt = aContour[aPtIter];
+            FT_Vector aFtPt = {0, 0};
+            aFtPt.x = FT_Pos((aPt.x() - double(aLeft)) * 64.0);
+            aFtPt.y = FT_Pos((aYBottom - aPt.y()) * 64.0);
+            aPoints.push_back(aFtPt);
+            aTags.push_back(FT_CURVE_TAG_ON);
+        }
+        aEnds.push_back(ContourType(aPoints.size() - 1));
+    }
+
+    anOutline.n_contours = FT_Short(aEnds.size());
+    anOutline.n_points   = FT_Short(aPoints.size());
+    anOutline.points     = aPoints.data();
+    anOutline.tags       = aTags.data();
+    anOutline.contours   = aEnds.data();
+    anOutline.flags      = 0; // non-zero winding fill rule
+
+    theCoverage.assign(size_t(aW) * size_t(aH), 0);
+    FT_Bitmap aBitmap;
+    stMemZero(&aBitmap, sizeof(aBitmap));
+    aBitmap.rows       = unsigned(aH);
+    aBitmap.width      = unsigned(aW);
+    aBitmap.pitch      = aW;
+    aBitmap.pixel_mode = FT_PIXEL_MODE_GRAY;
+    aBitmap.buffer     = theCoverage.data();
+    if (FT_Outline_Get_Bitmap(theLib->getInstance(), &anOutline, &aBitmap) != 0) {
+        theCoverage.clear();
+        return false;
+    }
+    theRect = StRect<int>(aTop, aTop + aH, aLeft, aLeft + aW);
+    return true;
 }
 
 float StFTFont::getAdvanceX(const stUtf32_t theUChar,

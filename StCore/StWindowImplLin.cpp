@@ -78,13 +78,13 @@ namespace {
 
 };
 
-void StWindowImpl::convertRectToBacking(StGLBoxPx& ,
+void StWindowImpl::x11ConvertRectToBacking(StGLBoxPx& ,
                                         const int  ) const {
     // there no any HiDPI API in Linux... yet
 }
 
 // function create GUI window
-bool StWindowImpl::create() {
+bool StWindowImpl::x11Create() {
     handleFocusLost();
 
     // replace default XError handler to ignore some errors
@@ -106,7 +106,7 @@ bool StWindowImpl::create() {
     myMaster.stXDisplay = stXDisplay;
     Display* hDisplay = stXDisplay->hDisplay;
 
-#if defined(ST_HAVE_EGL)
+#if defined(ST_HAVE_EGL) && !defined(ST_WINDOW_BOTH)
     myMaster.hRC = new StWinGlrc(eglGetDisplay(hDisplay), attribs.IsGlDebug, attribs.GlColorSize, attribs.GlDepthSize, attribs.GlStencilSize);
     if(!myMaster.hRC->isValid()) {
         myMaster.close();
@@ -233,7 +233,7 @@ bool StWindowImpl::create() {
 
     // create an X window with the selected visual
     XSetWindowAttributes aWinAttribsX = createDefaultAttribs(stXDisplay);
-    updateChildRect();
+    x11UpdateChildRect();
 
     Window aParentWin = (Window )myParentWin;
     if(aParentWin == 0 && !attribs.IsNoDecor) {
@@ -405,7 +405,7 @@ bool StWindowImpl::create() {
 /**
  * Update StWindow position according to native parent position.
  */
-void StWindowImpl::updateChildRect() {
+void StWindowImpl::x11UpdateChildRect() {
     if(!attribs.IsFullScreen && (Window )myParentWin != 0 && !myMaster.stXDisplay.isNull()) {
         Display* hDisplay = myMaster.stXDisplay->hDisplay;
         Window dummyWin;
@@ -432,7 +432,7 @@ void StWindowImpl::updateChildRect() {
     }
 }
 
-void StWindowImpl::setFullScreen(bool theFullscreen) {
+void StWindowImpl::x11SetFullScreen(bool theFullscreen) {
     if(attribs.IsFullScreen != theFullscreen) {
         attribs.IsFullScreen = theFullscreen;
         if(attribs.IsFullScreen) {
@@ -553,7 +553,7 @@ void StWindowImpl::setFullScreen(bool theFullscreen) {
                                         InputOutput,
                                         myMaster.stXDisplay->getVisual(),
                                         CWBorderPixel | CWColormap | CWEventMask | CWOverrideRedirect, &aWinAttribsX);
-        #if defined(ST_HAVE_EGL)
+        #if defined(ST_HAVE_EGL) && !defined(ST_WINDOW_BOTH)
             EGLSurface anEglSurf = eglCreateWindowSurface(myMaster.hRC->getDisplay(), myMaster.hRC->getConfig(), aWin, NULL);
             if(anEglSurf == EGL_NO_SURFACE
             || !myMaster.hRC->makeCurrent(anEglSurf)) {
@@ -570,7 +570,7 @@ void StWindowImpl::setFullScreen(bool theFullscreen) {
                 XUnmapWindow  (hDisplay, myMaster.hWindowGl);
                 XDestroyWindow(hDisplay, myMaster.hWindowGl);
                 myMaster.hWindowGl = aWin;
-            #if defined(ST_HAVE_EGL)
+            #if defined(ST_HAVE_EGL) && !defined(ST_WINDOW_BOTH)
                 eglDestroySurface(myMaster.hRC->getDisplay(), myMaster.eglSurface);
                 myMaster.eglSurface = anEglSurf;
             #endif
@@ -772,7 +772,7 @@ void StWindowImpl::parseXDNDSelectionMsg() {
     }
 }
 
-void StWindowImpl::updateWindowPos() {
+void StWindowImpl::x11UpdateWindowPos() {
     const StXDisplayH& aDisplay = myMaster.stXDisplay;
     if(aDisplay.isNull() || myMaster.hWindowGl == 0) {
         return;
@@ -830,7 +830,7 @@ void StWindowImpl::updateWindowPos() {
 }
 
 // Function set to argument-buffer given events
-void StWindowImpl::processEvents() {
+void StWindowImpl::x11ProcessEvents() {
     const StXDisplayH& aDisplay = myMaster.stXDisplay;
     if(aDisplay.isNull() || myMaster.hWindowGl == 0) {
         // window is closed!
@@ -850,7 +850,7 @@ void StWindowImpl::processEvents() {
                                  0, 0, &aCurrPosX, &aCurrPosY, &aDummyWin)
         && (aCurrPosX != myRectNorm.left() || aCurrPosY != myRectNorm.top())) {
             //ST_DEBUG_LOG("need updateChildRect= " + aCurrPosX + " x " + aCurrPosY);
-            updateChildRect();
+            x11UpdateChildRect();
         }
         mySyncCounter = 0;
     }
@@ -1055,7 +1055,7 @@ void StWindowImpl::processEvents() {
                     if(myRectNorm != aNewRect) {
                         // new compiz send messages when placement not really changed
                         myRectNorm  = aNewRect;
-                        myIsUpdated = true; // call updateWindowPos() to update position
+                        myIsUpdated = true; // call x11UpdateWindowPos() to update position
                     }
                 }
                 break;
@@ -1092,7 +1092,7 @@ void StWindowImpl::processEvents() {
 
     if(myIsUpdated) {
         // update position only when all messages are parsed
-        updateWindowPos();
+        x11UpdateWindowPos();
         myIsUpdated = false;
     }
     updateActiveState();
@@ -1103,7 +1103,7 @@ void StWindowImpl::processEvents() {
     swapEventsBuffers();
 }
 
-bool StWindowImpl::toClipboard(const StString& theText) {
+bool StWindowImpl::x11ToClipboard(const StString& theText) {
     const StXDisplayH& aDisplay = myMaster.stXDisplay;
     if(aDisplay.isNull() || myMaster.hWindowGl == 0) {
         // window is closed!
@@ -1118,7 +1118,7 @@ bool StWindowImpl::toClipboard(const StString& theText) {
     return true;
 }
 
-bool StWindowImpl::fromClipboard(StString& theText) {
+bool StWindowImpl::x11FromClipboard(StString& theText) {
     (void)theText;
     return false;
 }

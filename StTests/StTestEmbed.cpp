@@ -24,7 +24,7 @@
 #include <StStrings/stConsole.h>
 #include <StTemplates/StHandle.h>
 
-#if defined(__linux__)
+#if defined(__linux__) && !defined(ST_HAVE_WAYLAND)
     #include <X11/X.h>
     #include <X11/Xlib.h>
     #include <X11/Xatom.h>
@@ -76,7 +76,7 @@ bool StTestEmbed::createNative() {
     ShowWindow(aWin, TRUE);
     myParent = aWin;
     return true;
-#elif defined(__linux__)
+#elif defined(__linux__) && !defined(ST_HAVE_WAYLAND)
     // open a connection to the X server
     Display* aDisplay = XOpenDisplay(NULL);
     if(aDisplay == NULL) {
@@ -140,7 +140,7 @@ void StTestEmbed::nativeLoop() {
         DispatchMessageW(&aMsg);
     }
     DestroyWindow(myParent);
-#elif defined(__linux__)
+#elif defined(__linux__) && !defined(ST_HAVE_WAYLAND)
     XEvent anEvent;
     for(;;) {
         XNextEvent((Display* )myDisplay, &anEvent);

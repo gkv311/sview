@@ -13,10 +13,15 @@
 #include <StThreads/StMutex.h>
 #include <StThreads/StTimer.h>
 
+#include <algorithm>
+#include <cstring>
+
 #ifdef _WIN32
     #include <setupapi.h>
 #elif defined(__ANDROID__)
     //
+#elif defined(ST_HAVE_WAYLAND)
+    #include <wayland-client.h>
 #elif defined(__linux__)
     #include "StWinHandles.h"
     #include <X11/extensions/Xrandr.h>
@@ -384,7 +389,7 @@ void StSearchMonitors::findMonitorsWinAPI() {
 }
 #endif // WinAPI
 
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(__linux__) && !defined(__ANDROID__) && !defined(ST_HAVE_WAYLAND)
 bool StSearchMonitors::getXRootSize(int& theSizeX, int& theSizeY) {
     Display* aDisplay = XOpenDisplay(nullptr); // get first display on server from DISPLAY in env
     if (aDisplay == nullptr) {
@@ -578,6 +583,144 @@ void StSearchMonitors::findMonitorsXRandr() {
 }
 #endif // __linux__
 
+#if defined(__linux__) && defined(ST_HAVE_WAYLAND)
+void StSearchMonitors::findMonitorsWayland() {
+    wl_display* aDisplay = wl_display_connect(nullptr); // WAYLAND_DISPLAY environment variable
+    if (aDisplay == nullptr) {
+        ST_ERROR_LOG("StSearchMonitors, Wayland: could not connect to display server");
+        return;
+    }
+
+    struct WlMonInfo {
+        wl_output* Output = nullptr;
+        int32_t    Scale  = 1;
+        int32_t    PosX   = 0; //!< output position in global compositor space (logical)
+        int32_t    PosY   = 0;
+        int32_t    ModeW  = 0; //!< current mode size in buffer pixels (logical = Mode / Scale)
+        int32_t    ModeH  = 0;
+        int32_t    Freq   = 0; //!< refresh rate in millihertz
+        StString   Name;
+        StString   Desc;
+    };
+    struct WlMonInfoList {
+        std::vector<WlMonInfo> List;
+
+        static WlMonInfo* find(void* theData, wl_output* theOutput) {
+            if (theData == nullptr) {
+                return nullptr;
+            }
+
+            WlMonInfoList* aThis = (WlMonInfoList*)theData;
+            for (WlMonInfo& anInfo : aThis->List) {
+                if (anInfo.Output == theOutput) {
+                    return &anInfo;
+                }
+            }
+            return nullptr;
+        }
+    };
+
+    static const wl_output_listener THE_WL_OUTPUT_LISTENER = {
+        .geometry = [](void* theData, wl_output* theOutput, int32_t theX, int32_t theY,
+                       int32_t , int32_t , int32_t ,
+                       const char* , const char* , int32_t ) {
+            if (WlMonInfo* anInfo = WlMonInfoList::find(theData, theOutput)) {
+                anInfo->PosX = theX;
+                anInfo->PosY = theY;
+            }
+        },
+        .mode = [](void* theData, wl_output* theOutput, uint32_t theFlags,
+                   int32_t theWidth, int32_t theHeight, int32_t theRefresh) {
+            if ((theFlags & WL_OUTPUT_MODE_CURRENT) == 0) {
+                return;
+            }
+            if (WlMonInfo* anInfo = WlMonInfoList::find(theData, theOutput)) {
+                anInfo->ModeW = theWidth;
+                anInfo->ModeH = theHeight;
+                anInfo->Freq  = theRefresh;
+            }
+        },
+        .done  = [](void* , wl_output* ) {},
+        .scale = [](void* theData, wl_output* theOutput, int32_t theScale) {
+            if (WlMonInfo* anInfo = WlMonInfoList::find(theData, theOutput)) {
+                anInfo->Scale = theScale;
+            }
+        },
+        .name = [](void* theData, wl_output* theOutput, const char* theName) {
+            if (WlMonInfo* anInfo = WlMonInfoList::find(theData, theOutput)) {
+                anInfo->Name = theName;
+            }
+        },
+        .description = [](void* theData, wl_output* theOutput, const char* theDesc) {
+            if (WlMonInfo* anInfo = WlMonInfoList::find(theData, theOutput)) {
+                anInfo->Desc = theDesc;
+            }
+        },
+    };
+    static const wl_registry_listener THE_WL_REGISTRY_LISTENER = {
+        .global = [](void* theData,
+                     wl_registry* theRegistry,
+                     uint32_t     theId,
+                     const char*  theInterface,
+                     uint32_t     theVersion) {
+            if (::strcmp(theInterface, "wl_output") != 0) {
+                return;
+            }
+            WlMonInfoList* anInfos = (WlMonInfoList* )theData;
+            WlMonInfo anInfo = {};
+            anInfo.Output = (wl_output* )wl_registry_bind(theRegistry, theId, &wl_output_interface,
+                                                          std::min(theVersion, (uint32_t )WL_OUTPUT_NAME_SINCE_VERSION));
+            if (anInfo.Output == nullptr) {
+                return;
+            }
+            wl_output_add_listener(anInfo.Output, &THE_WL_OUTPUT_LISTENER, anInfos);
+            anInfos->List.push_back(anInfo);
+        },
+        .global_remove = [](void* , wl_registry* , uint32_t ) {},
+    };
+
+    WlMonInfoList aMonInfos;
+
+    wl_registry* aRegistry = wl_display_get_registry(aDisplay);
+    wl_registry_add_listener(aRegistry, &THE_WL_REGISTRY_LISTENER, &aMonInfos);
+    wl_display_roundtrip(aDisplay); // dispatch registry events and bind outputs
+    wl_display_roundtrip(aDisplay); // dispatch outputs' geometry / mode / scale / name
+    wl_registry_destroy(aRegistry);
+
+    int32_t aMonId = 0;
+    for (const WlMonInfo& anInfo : aMonInfos.List) {
+        const int32_t aScale = std::max(anInfo.Scale, 1);
+        if (anInfo.ModeW <= 0 || anInfo.ModeH <= 0) {
+            continue;
+        }
+        StMonitor aMonitor;
+        StRectI_t aRect(anInfo.PosY, anInfo.PosY + anInfo.ModeH / aScale,
+                        anInfo.PosX, anInfo.PosX + anInfo.ModeW / aScale);
+        aMonitor.setVRect(aRect);
+        aMonitor.setId(aMonId++);
+        aMonitor.setScale(float(aScale));
+        if (anInfo.Freq > 0) {
+            aMonitor.setFreq   (float(anInfo.Freq) / 1000.0f);
+            aMonitor.setFreqMax(float(anInfo.Freq) / 1000.0f);
+        }
+        if (!anInfo.Name.isEmpty()) {
+            if (!anInfo.Desc.isEmpty()) {
+                aMonitor.setName(anInfo.Desc + " [" + anInfo.Name + "]");
+            } else {
+                aMonitor.setName(anInfo.Name);
+            }
+        } else if (!anInfo.Desc.isEmpty()) {
+            aMonitor.setName(anInfo.Desc);
+        } else {
+            aMonitor.setName(StString("Wayland output"));
+        }
+        myMonitors.push_back(aMonitor);
+    }
+
+    wl_display_disconnect(aDisplay);
+}
+#endif // __linux__ && ST_HAVE_WAYLAND
+
 void StSearchMonitors::listEDID(std::vector<StEDIDParser>& theEdids) {
     theEdids.clear();
 #if defined(_WIN32)
@@ -732,6 +875,11 @@ void StSearchMonitors::initFromSystem() {
     findMonitorsCocoa();
 #elif defined(__ANDROID__)
     findMonitorsBlind(1280, 720);
+#elif defined(ST_HAVE_WAYLAND)
+    findMonitorsWayland();
+    if (myMonitors.empty()) {
+        findMonitorsBlind(800, 800);
+    }
 #elif defined(__linux__)
     findMonitorsXRandr();
     if (myMonitors.empty()) {
