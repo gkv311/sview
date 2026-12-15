@@ -17,6 +17,13 @@
 
 int st::getch() {
 #if defined(_WIN32)
+    DWORD aConsoleMode = 0;
+    if (::GetConsoleMode(::GetStdHandle(STD_INPUT_HANDLE), &aConsoleMode) == FALSE) {
+        // stdin is not a real console (redirected file/pipe/NUL device)
+        // and _getch() would block forever
+        return getchar();
+    }
+
     return _getch();
 #else
     struct termios oldt;
