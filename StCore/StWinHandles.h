@@ -14,6 +14,23 @@
     #include <EGL/egl.h>
     #include <android/native_window.h>
     #include <android/window.h>
+#elif defined(ST_HAVE_WAYLAND)
+    // EGL_NO_X11 should be defined before EGL headers
+    // to get wl_egl_window as EGLNativeWindowType
+    #ifndef EGL_NO_X11
+        #define EGL_NO_X11
+    #endif
+    #include <EGL/egl.h>
+  #if !defined(ST_HAVE_EGL) || defined(ST_WINDOW_BOTH)
+    // exclude modern definitions and system-provided glext.h, should be defined before gl.h inclusion
+    #ifndef GL_GLEXT_LEGACY
+        #define GL_GLEXT_LEGACY
+    #endif
+    #ifndef GLX_GLXEXT_LEGACY
+        #define GLX_GLXEXT_LEGACY
+    #endif
+    #include <GL/glx.h>
+  #endif
 #elif defined(ST_HAVE_EGL)
     #include <EGL/egl.h>
 #elif defined(__APPLE__)
@@ -30,7 +47,12 @@
     #include <GL/glx.h>
 #endif
 
+#if defined(ST_HAVE_WAYLAND)
+#include "StWlDisplay.h"
+#endif
+#if !defined(ST_HAVE_WAYLAND) || defined(ST_WINDOW_BOTH)
 #include "StXDisplay.h"
+#endif
 #include <StStrings/StString.h>
 #include <StCore/StWinErrorCodes.h>
 #include <StThreads/StMutex.h>
@@ -53,10 +75,13 @@ class StWinGlrc {
                        const bool theDebugCtx,
                        int8_t     theGlColorSize,
                        int8_t     theGlDepthSize,
-                       int8_t     theGlStencilSize);
-#elif defined(_WIN32)
+                       int8_t     theGlStencilSize,
+                       EGLContext theShareCtx      = EGL_NO_CONTEXT,
+                       const bool theToOwnDisplay  = true);
+#endif
+#if defined(_WIN32)
     ST_LOCAL StWinGlrc(HDC theDC, HGLRC theRC);
-#else
+#elif !defined(ST_HAVE_EGL) && !defined(__ANDROID__) || defined(ST_WINDOW_BOTH)
     ST_LOCAL StWinGlrc(StHandle<StXDisplay>& theDisplay,
                        const bool            theDebugCtx,
                        const GLXContext      theShareCtx = nullptr);
@@ -71,7 +96,13 @@ class StWinGlrc {
      * @return true if handle is not NULL.
      */
     ST_LOCAL bool isValid() const {
+#if defined(ST_WINDOW_BOTH)
+        return myRC != NULL || myEglRC != EGL_NO_CONTEXT;
+#elif defined(ST_HAVE_EGL) || defined(__ANDROID__)
+        return myEglRC != EGL_NO_CONTEXT;
+#else
         return myRC != NULL;
+#endif
     }
 
     /**
@@ -81,10 +112,11 @@ class StWinGlrc {
      */
 #if defined(ST_HAVE_EGL) || defined(__ANDROID__)
     ST_LOCAL bool makeCurrent(EGLSurface theSurface);
-#elif defined(_WIN32)
+#endif
+#if defined(_WIN32)
     ST_LOCAL bool makeCurrent(HDC theDC);
     ST_LOCAL bool isCurrent  (HDC theDC) const;
-#else
+#elif !defined(ST_HAVE_EGL) && !defined(__ANDROID__) || defined(ST_WINDOW_BOTH)
     ST_LOCAL bool makeCurrent(GLXDrawable theDrawable);
 #endif
 
@@ -92,23 +124,24 @@ class StWinGlrc {
     /**
      * EGL display connection
      */
-    ST_LOCAL EGLDisplay getDisplay() const { return myDisplay; }
+    ST_LOCAL EGLDisplay getDisplay() const { return myEglDisplay; }
 
     /**
      * EGL configuration
      */
-    ST_LOCAL EGLConfig  getConfig()  const { return myConfig;  }
+    ST_LOCAL EGLConfig  getConfig()  const { return myEglConfig;  }
 
     /**
      * EGL rendering context.
      */
-    ST_LOCAL EGLContext getRenderContext() const { return myRC; }
-#elif defined(_WIN32)
+    ST_LOCAL EGLContext getEglContext() const { return myEglRC; }
+#endif
+#if defined(_WIN32)
     /**
      * WinAPI Rendering Context handle.
      */
     ST_LOCAL HGLRC getRenderContext() const { return myRC; }
-#else
+#elif !defined(ST_HAVE_EGL) && !defined(__ANDROID__) || defined(ST_WINDOW_BOTH)
     /**
      * X-GLX rendering context.
      */
@@ -118,14 +151,16 @@ class StWinGlrc {
         private:
 
 #if defined(ST_HAVE_EGL) || defined(__ANDROID__)
-    EGLDisplay myDisplay; //!< EGL display connection
-    EGLConfig  myConfig;  //!< EGL configuration
-    EGLContext myRC;      //!< EGL rendering context
-#elif defined(_WIN32)
-    HGLRC      myRC;      //!< WinAPI Rendering Context handle
-#else
-    Display*   myDisplay; //!< display connection
-    GLXContext myRC;      //!< X-GLX rendering context
+    EGLDisplay myEglDisplay = EGL_NO_DISPLAY;  //!< EGL display connection
+    EGLConfig  myEglConfig  = nullptr;         //!< EGL configuration
+    EGLContext myEglRC      = EGL_NO_CONTEXT;  //!< EGL rendering context
+    bool       myOwnDisplay = true;            //!< display ownership (shared context uses the display of the master one)
+#endif
+#if defined(_WIN32)
+    HGLRC      myRC = NULL; //!< WinAPI Rendering Context handle
+#elif !defined(ST_HAVE_EGL) && !defined(__ANDROID__) || defined(ST_WINDOW_BOTH)
+    Display*   myDisplay = nullptr; //!< display connection
+    GLXContext myRC      = 0;       //!< X-GLX rendering context
 #endif
 };
 
@@ -215,6 +250,7 @@ class StWinHandles {
 #elif defined(__ANDROID__)
     //
 #elif defined(__linux__)
+  #if !defined(ST_HAVE_WAYLAND) || defined(ST_WINDOW_BOTH)
     /**
      * Fast link
      */
@@ -232,6 +268,7 @@ class StWinHandles {
      * Call XUndefineCursor to revert changes.
      */
     ST_LOCAL void setupNoCursor();
+  #endif
 #endif
 
         public:
@@ -261,11 +298,34 @@ class StWinHandles {
     ANativeWindow*  hWindowGl = nullptr;
     StWinGlrcH      hRC;
 #elif defined(__linux__)
+  #if defined(ST_HAVE_WAYLAND)
+    std::shared_ptr<wl_surface>    hWlSurface;    //!< main surface (receives input events)
+    std::shared_ptr<wl_surface>    hWindowContent;//!< content surface for client-side decorations (CSD)
+    std::shared_ptr<wl_egl_window> hWlEglWindow;  //!< EGL native window (wl_egl_window)
+    StWlDisplayH                   stWlDisplay;   //!< Wayland server connection
+    std::shared_ptr<xdg_surface>   hXdgSurface;   //!< XDG surface role
+    std::shared_ptr<xdg_toplevel>  hXdgTop;       //!< XDG toplevel
+    std::shared_ptr<zxdg_toplevel_decoration_v1> hXdgDecor; //!< server-side window decorations
+    std::shared_ptr<wl_subsurface> hWlSubsurface; //!< subsurface role for embedded mode
+    std::shared_ptr<wl_subsurface> hWlContentSub; //!< subsurface role of the CSD content surface
+    std::shared_ptr<wl_shm_pool>   hWlFramePool;  //!< SHM pool for the CSD frame buffer
+    std::shared_ptr<wl_buffer>     hWlFrameBuf;   //!< SHM buffer with the CSD frame image
+    uint8_t*        wlFrameMap = nullptr;        //!< mapped SHM frame data (ARGB8888, premultiplied)
+    int             wlFrameSize = 0;             //!< size of the mapped SHM frame data in bytes
+    int32_t         wlBufScale = 1;              //!< current buffer scale applied to the surface
+    int             wlBufW = 0;                  //!< requested EGL window width in buffer pixels
+    int             wlBufH = 0;                  //!< requested EGL window height in buffer pixels
+    bool            isMapped = false;            //!< window is mapped (roles assigned)
+    bool            isCsdFrame = false;          //!< client-side decorations are drawn on hWlSurface
+    bool            wlFrameFullscreen = false;   //!< CSD frame drawn for fullscreen (margins hidden)
+  #endif
+  #if !defined(ST_HAVE_WAYLAND) || defined(ST_WINDOW_BOTH)
     Window          hWindow = 0;   // X-window handle
     Window          hWindowGl = 0; // X-window handle for undecorated GL window
     StXDisplayH     stXDisplay;    // X-server display connection
-    StWinGlrcH      hRC;           // X-GLX rendering context
-
+  #endif
+    StWinGlrcH      hRC;           //!< GL rendering context
+  #if !defined(ST_HAVE_WAYLAND) || defined(ST_WINDOW_BOTH)
     Pixmap          iconImage = 0; // icon stuff
     Pixmap          iconShape = 0;
 
@@ -274,6 +334,7 @@ class StWinHandles {
     int             xDNDVersion = 0;
     int             xrandrEventBase = 0;
     bool            isRecXRandrEvents = false;
+  #endif
 #endif
 
 #if defined(ST_HAVE_EGL) || defined(__ANDROID__)

@@ -50,6 +50,9 @@ static StString getAbout() {
         + "  --left=PATH          Specify source for left stereoscopic view\n"
           "  --right=PATH         Specify source for right stereoscopic view\n"
           "  --avlog=LEVEL        Specify log level for FFmpeg library (0: off, 1: on, 2: verbose)\n"
+#if defined(ST_WINDOW_BOTH)
+          "  --platform=BACKEND   Specify window backend (Wayland, X11, Auto)\n"
+#endif
           "  --webuiCmdPort=PORT  Use http://localhost:PORT for remote control (see --invokeAction).\n"
           "  --invokeAction=ACT   Invoke action on http://localhost:PORT.\n"
           "                       play - play/pause\n"

@@ -16,6 +16,11 @@
 #include <StFile/StFileNode.h>
 #include <StVersion.h>
 
+#if defined(ST_WINDOW_BOTH)
+    #include "StWlDisplay.h"
+    #include "StXDisplay.h"
+#endif
+
 #include "StEventsBuffer.h"
 
 namespace stAV
@@ -29,6 +34,7 @@ namespace {
     static constexpr StCString ST_SETTING_RENDERER      = stCString("rendererPlugin");
     static constexpr StCString ST_SETTING_AUTO_VALUE    = stCString("Auto");
     static constexpr StCString ST_SETTING_DEF_DRAWER    = stCString("defaultDrawer");
+    static constexpr StCString ST_SETTING_WIN_BACKEND   = stCString("windowBackend");
 
     /**
      * Auxiliary parameter.
@@ -120,6 +126,7 @@ void StApplication::stApplicationInit(const std::shared_ptr<StOpenInfo>& theOpen
     if(!isOutModeAuto) {
         aGlobalSettings.loadString(ST_SETTING_RENDERER, myRendId);
     }
+    aGlobalSettings.loadString(ST_SETTING_WIN_BACKEND, myWinBackend); // empty - auto
 
     // add additional paths
 #ifdef _WIN32
@@ -138,12 +145,27 @@ void StApplication::stApplicationInit(const std::shared_ptr<StOpenInfo>& theOpen
     const StArgumentsMap anArgs = myOpenFileInfo->getArgumentsMap();
     const StString ARGUMENT_PLUGIN_OUT        = "out";
     const StString ARGUMENT_PLUGIN_OUT_DEVICE = "outDevice";
+    const StString ARGUMENT_WIN_BACKEND       = "backend";
+    const StString ARGUMENT_WIN_PLATFORM      = "platform"; // alias
     const StString ARGUMENT_GLDEBUG           = "gldebug";
     StArgument anArgRenderer = anArgs[ARGUMENT_PLUGIN_OUT];
     StArgument anArgDevice   = anArgs[ARGUMENT_PLUGIN_OUT_DEVICE];
+    StArgument anArgBackend  = anArgs[ARGUMENT_WIN_BACKEND];
+    StArgument anArgPlatform = anArgs[ARGUMENT_WIN_PLATFORM];
     StArgument anArgGlDebug  = anArgs[ARGUMENT_GLDEBUG];
     if(anArgRenderer.isValid()) {
         myRendId = anArgRenderer.getValue();
+    }
+    if (anArgBackend.isValid()) {
+        myWinBackend = anArgBackend.getValue();
+    #if !defined(ST_WINDOW_BOTH)
+        ST_ERROR_LOG("Ignore option --" + ARGUMENT_WIN_BACKEND + " - sView built without ST_WINDOW_BACKEND=both")
+    #endif
+    } else if (anArgPlatform.isValid()) {
+        myWinBackend = anArgPlatform.getValue();
+    #if !defined(ST_WINDOW_BOTH)
+        ST_ERROR_LOG("Ignore option --" + ARGUMENT_WIN_PLATFORM + " - sView built without ST_WINDOW_BACKEND=both")
+    #endif
     }
     //if(anArgDevice.isValid()) {
     //    aDevice = anArgDevice.getValue();
@@ -245,9 +267,72 @@ bool StApplication::open() {
         }
     }
 
+#if defined(ST_WINDOW_BOTH)
+    // resolve window system backend before window creation
+    bool isBackendAuto = true;
+    StWinBackend aBackend = ST_WIN_BACKEND_AUTO;
+    if (myWinBackend.isEqualsIgnoreCase(stCString("x11"))
+     || myWinBackend.isEqualsIgnoreCase(stCString("xcb"))) {
+        aBackend = ST_WIN_BACKEND_X11;
+        isBackendAuto = false;
+    } else if (myWinBackend.isEqualsIgnoreCase(stCString("wayland"))
+            || myWinBackend.isEqualsIgnoreCase(stCString("wl"))) {
+        aBackend = ST_WIN_BACKEND_WAYLAND;
+        isBackendAuto = false;
+    } else if (!myWinBackend.isEmpty() && !myWinBackend.isEqualsIgnoreCase(stCString("auto"))) {
+        ST_ERROR_LOG("Unrecognized window backend '" + myWinBackend + "'");
+    } else {
+        const StString anEnvBackend = StProcess::getEnv("ST_WINDOW_BACKEND");
+        if (anEnvBackend.isEqualsIgnoreCase(stCString("wayland"))
+         || anEnvBackend.isEqualsIgnoreCase(stCString("wl"))) {
+            aBackend = ST_WIN_BACKEND_WAYLAND;
+            isBackendAuto = false;
+        } else if (anEnvBackend.isEqualsIgnoreCase(stCString("x11"))
+                || anEnvBackend.isEqualsIgnoreCase(stCString("xcb"))) {
+            aBackend = ST_WIN_BACKEND_X11;
+            isBackendAuto = false;
+        } else if (!anEnvBackend.isEmpty()) {
+            ST_DEBUG_LOG("Unrecognized value env(ST_WINDOW_BACKEND)='" + anEnvBackend + "'");
+        }
+    }
+    if (isBackendAuto) {
+        bool hasWlDecor = false;
+        const bool hasWlServer = StWlDisplay::probeServer(hasWlDecor);
+        const bool hasXServer  = StXDisplay::probeServer();
+        const StString aRendererId = myWindow->getRendererId();
+        if (aRendererId.isEqualsIgnoreCase(stCString("StOutDual"))
+         || aRendererId.isEqualsIgnoreCase(stCString("StOutIZ3D"))
+         || aRendererId.isEqualsIgnoreCase(stCString("StOutPageFlip"))) {
+            // these stereo outputs prefer X11, but should not fail on Wayland-only systems
+            aBackend = (hasXServer || !hasWlServer) ? ST_WIN_BACKEND_X11 : ST_WIN_BACKEND_WAYLAND;
+        } else if (hasWlDecor) {
+            aBackend = ST_WIN_BACKEND_WAYLAND;
+        } else if (hasXServer) {
+            aBackend = ST_WIN_BACKEND_X11;
+        } else if (hasWlServer) {
+            // Wayland server without xdg-decoration (CSD) - still better than nothing
+            aBackend = ST_WIN_BACKEND_WAYLAND;
+        } else {
+            aBackend = ST_WIN_BACKEND_X11;
+        }
+        if (myWinBackend.isEqualsIgnoreCase(stCString("auto"))) {
+            aGlobalSettings.saveString(ST_SETTING_WIN_BACKEND, myWinBackend);
+        }
+    } else if (!myWinBackend.isEmpty()) {
+        aGlobalSettings.saveString(ST_SETTING_WIN_BACKEND, myWinBackend);
+    }
+    ST_DEBUG_LOG("StApplication, window system backend: "
+               + (aBackend == ST_WIN_BACKEND_WAYLAND ? "wayland" : "x11")
+               + (isBackendAuto ? " (auto)" : ""));
+    StSearchMonitors::setBackendHint(aBackend);
+#endif
+
     // setup GL options before window creation
     const StWinAttr anAttribs[] = {
         StWinAttr_GlDebug, (StWinAttr )myGlDebug,
+    #if defined(ST_WINDOW_BOTH)
+        StWinAttr_WindowBackend, (StWinAttr )aBackend,
+    #endif
         StWinAttr_NULL
     };
     myWindow->setAttributes(anAttribs);

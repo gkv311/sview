@@ -10,6 +10,7 @@ sView yy.MM (in development)
 - Linux - fixed language autodetection.
 - Linux - D-Bus `org.freedesktop.ScreenSaver` is now used to keep display on
           instead of `xdg-screensaver` that doesn't work on some systems.
+- Linux - introduced Wayland backend (disabled by default).
 - Movie Player - added handling of right-first flag within frame sequence videos.
 - Movie Player - added tone mapping of HDR10/HLG (PQ/HLG) video to SDR.
 - Image Viewer - Left/Right swap flag is now reset after saving JPS metadata.
@@ -17,6 +18,14 @@ sView yy.MM (in development)
 - Fixed misbehavior of double-click in some scenarios.
 - Android, Mediacodec is now could be used for decoding AV1 and yuv420p10 videos with GPU decoding option
   (yuv420p10 will be implicitly compressed into yuv420p in this case).
+
+New CMake option `ST_WINDOW_BACKEND` is set to 'x11' by default, and could be switched to 'wayland' and 'both' values.
+When sView is build with 'both', the application tries using Wayland server first, when it is available and supports
+server-side decorations (`zxdg_decoration_manager_v1`), but prefers to X11 for dual-window and pageflip outputs.
+Rudimentary client-side decorations are provided for Wayland backend without server-side decorations.
+
+The command-line option `--platform={x11|wayland|auto}` could be used to switch backend (will be stored in settings).
+The value of environment variable `ST_WINDOW_BACKEND` will be also used checked, if settings points to 'auto'.
 
 sView 26.09 (2026-09-13)
 -----------------------------------------------------------------------------------------------------------------------

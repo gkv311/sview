@@ -23,14 +23,46 @@
     #include <sys/sysinfo.h>
 #endif
 
+#include <set>
+
 #if defined(__ANDROID__)
     struct AInputEvent;
+#elif defined(ST_HAVE_WAYLAND)
+    struct wl_output;
+    struct wl_surface;
+    class StFTFont;
+    class StFTLibrary;
+    class StFTFontRegistry;
+    struct xkb_context;
+    struct xkb_keymap;
+    struct xkb_state;
 #endif
 
 #ifdef __OBJC__
     @class NSOpenGLContext;
 #else
     class NSOpenGLContext;
+#endif
+
+#if defined(ST_HAVE_WAYLAND)
+/**
+ * Interactive zones within the CSD frame surface.
+ */
+enum StWlCsdZone {
+    ST_WL_CSD_NONE = 0, //!< zone covered by the content surface
+    ST_WL_CSD_TITLE,    //!< draggable title bar
+    ST_WL_CSD_CLOSE,    //!< close button
+    ST_WL_CSD_MIN,      //!< minimize button
+    ST_WL_CSD_MAX,      //!< maximize button
+    ST_WL_CSD_L,        //!< left resize border
+    ST_WL_CSD_R,        //!< right resize border
+    ST_WL_CSD_B,        //!< bottom resize border
+    ST_WL_CSD_BL,       //!< bottom-left resize corner
+    ST_WL_CSD_BR,       //!< bottom-right resize corner
+    ST_WL_CSD_T,        //!< top resize border (the topmost strip of the title bar)
+    ST_WL_CSD_TL,       //!< top-left resize corner
+    ST_WL_CSD_TR,       //!< top-right resize corner
+};
 #endif
 
 class StDBusSession;
@@ -68,6 +100,10 @@ class StWindowImpl {
     ST_LOCAL StPointD_t getMousePos();
     ST_LOCAL bool isPreciseCursor() const { return myIsPreciseCursor; }
     ST_LOCAL bool create();
+    ST_LOCAL StString getBackendName() const;
+#if defined(ST_WINDOW_BOTH)
+    ST_LOCAL bool     switchBackend(const StString& theBackend);
+#endif
     ST_LOCAL void stglSwap(const int& theWinId);
     ST_LOCAL bool stglMakeCurrent(const int theWinId);
     ST_LOCAL StGLBoxPx stglViewport(const int& theWinId) const;
@@ -116,12 +152,48 @@ class StWindowImpl {
     ST_LOCAL void onAndroidCommand(int32_t theCommand);
     ST_LOCAL bool onAndroidInitWindow();
 #elif defined(__linux__)
+  #if defined(ST_HAVE_WAYLAND)
+    ST_LOCAL bool wlCreateSurface(StWinHandles& theWin,
+                                  const int     theWidth,
+                                  const int     theHeight,
+                                  const int32_t theScale,
+                                  const bool    theToTakeInput);
+    ST_LOCAL void wlMapWindow(StWinHandles& theWin,
+                              const StString& theTitle);
+    ST_LOCAL void wlUnmapWindow(StWinHandles& theWin);
+    ST_LOCAL void wlRecreateSlaveSurface();
+    ST_LOCAL void wlResizeSurface(StWinHandles& theWin,
+                                  const int     theWidth,
+                                  const int     theHeight,
+                                  const int32_t theScale);
+    ST_LOCAL void wlInitDataDevice();
+    ST_LOCAL void wlCloseDataDevice();
+    ST_LOCAL void wlParseKeymap(uint32_t theFormat,
+                                int32_t  theFd,
+                                uint32_t theSize);
+    ST_LOCAL void wlCloseKeyboard();
+    ST_LOCAL void wlHandleKey(uint32_t theTime,
+                              uint32_t theKey,
+                              uint32_t theState);
+    ST_LOCAL void wlKeyRepeatStart(uint32_t  theEvdev,
+                                   StVirtKey theVKey,
+                                   uint32_t  theChar);
+    ST_LOCAL void wlKeyRepeatStop(uint32_t theEvdev);
+    ST_LOCAL void wlKeyRepeatReset();
+    ST_LOCAL void wlKeyRepeatTick();
+    ST_LOCAL void wlHandleDrop();
+    ST_LOCAL void wlCsdDrawFrame(StWinHandles& theWin,
+                                 int           theContentW,
+                                 int           theContentH);
+  #endif
+  #if !defined(ST_HAVE_WAYLAND) || defined(ST_WINDOW_BOTH)
     ST_LOCAL void parseXDNDClientMsg();
     ST_LOCAL void parseXDNDSelectionMsg();
 
     ST_LOCAL static Bool stXWaitMapped(Display* theDisplay,
                                        XEvent*  theEvent,
                                        char*    theArg);
+  #endif
 #endif
 
     /**
@@ -407,10 +479,106 @@ class StWindowImpl {
     IOPMAssertionLevel mySleepAssert;     //!< prevent system going to sleep
 #elif defined(__ANDROID__)
     //
-#else
+#elif defined(__linux__)
+  #if defined(ST_WINDOW_BOTH)
+    //! Window system backend of the StWindowImpl instance (both-backend build)
+    StWinBackend myBackend = ST_WIN_BACKEND_AUTO;
+  #endif
+
+  #if defined(ST_HAVE_WAYLAND)
+    //! @name backend-specific interface (Wayland)
+    //@{
+    ST_LOCAL bool wlCreate();
+    ST_LOCAL void wlProcessEvents();
+    ST_LOCAL void wlUpdateWindowPos();
+    ST_LOCAL void wlSetFullScreen(bool theFullscreen);
+    ST_LOCAL void wlUpdateChildRect();
+    ST_LOCAL void wlConvertRectToBacking(StGLBoxPx& theRect,
+                                         const int  theWinId) const;
+    ST_LOCAL bool wlToClipboard(const StString& theText);
+    ST_LOCAL bool wlFromClipboard(StString& theText);
+
+    std::set<wl_output*> myWlOutputs;
+    wl_output* myWlActiveOutput = nullptr;
+
+    wl_surface*  myWlPtrSurface = nullptr; //!< surface currently holding the pointer
+    StRectI_t    myWlRectPreMax = {};      //!< windowed geometry saved before maximization (compositor may send no restore geometry)
+    bool         myWlUnmaxPending = false; //!< unset_maximized() was requested - restore geometry on the matching configure
+    bool         myWlFsState = false;      //!< compositor-reported fullscreen state (xdg_toplevel states)
+    bool         myWlUnfsPending = false;  //!< unset_fullscreen() was requested - defer resize/restore until the matching configure ack
+    bool         myWlUnfsRestore = false;  //!< unfullscreen configure acked - restore CSD frame within updateWindowPos()
+
+    StString        myWlSelMime;              //!< clipboard selection mime-type
+    StString        myWlDndMime;              //!< drag-and-drop offer mime-type
+    wl_data_device* myWlDataDevice = nullptr; //!< data device bound to the seat
+    wl_data_offer*  myWlDndOffer   = nullptr; //!< active drag-and-drop offer
+    wl_data_offer*  myWlSelOffer   = nullptr; //!< clipboard selection offer
+    wl_data_source* myWlDataSource = nullptr; //!< clipboard data source
+    uint32_t        myWlSerial     = 0;       //!< last serial number received from server
+    int             myWlDataDevVer = 0;       //!< wl_data_device interface version
+
+    // Client-side decorations (CSD) geometry in logical (surface-local) pixels.
+    static constexpr int32_t THE_WL_CSD_TITLE_H = 28; //!< height of the title bar
+    static constexpr int32_t THE_WL_CSD_BORDER  = 4;  //!< width of the resize borders
+    static constexpr int32_t THE_WL_CSD_TEXT_PAD = 6; //!< padding between the left border and title text
+
+    //! Client-side decorations (CSD) state.
+    struct {
+        double    FramePtX    = 0.0;      //!< last pointer position on frame surface (surface-local)
+        double    FramePtY    = 0.0;      //!< last pointer position on frame surface (surface-local)
+        uint32_t  LastClickMs = 0;        //!< time of last title bar click (double-click detection)
+        double    LastClickX  = 0.0;      //!< position of last title bar click (double-click detection)
+        double    LastClickY  = 0.0;      //!< position of last title bar click (double-click detection)
+        bool      IsMovePending = false;  //!< title press on the maximized window awaiting the drag threshold
+        uint32_t  MoveSerial  = 0;        //!< pointer serial of the title press starting a potential move
+        double    MovePtX     = 0.0;      //!< position of the title press starting a potential move
+        double    MovePtY     = 0.0;      //!< position of the title press starting a potential move
+        bool      IsMaximized = false;    //!< toplevel is maximized (from compositor states)
+        bool      IsActive    = false;    //!< toplevel is active/focused (from compositor states)
+        int       HoverBtn    = 0;        //!< hovered CSD window button (StWlCsdZone value, 0 = none)
+
+        std::shared_ptr<StFTFontRegistry> FontReg;       //!< system fonts registry for CSD title
+        std::shared_ptr<StFTLibrary>      FontLib;       //!< FreeType library instance for CSD icons
+        std::shared_ptr<StFTFont>         Font;          //!< FreeType font for CSD title text
+        int32_t                           FontScale = 0; //!< scale factor the CSD font is sized for
+    } myWlCsd;
+
+    struct {
+        struct xkb_context* Context = nullptr; //!< xkbcommon context
+        struct xkb_keymap*  Keymap  = nullptr; //!< keyboard keymap parsed via xkbcommon
+        struct xkb_state*   State   = nullptr; //!< keyboard state (modifiers, layout)
+    } myXkbCommon;
+
+    //! Client-side keyboard repeat state (the Wayland compositor does not auto-repeat keys).
+    struct {
+        int32_t   RateHz  = 0;        //!< repeat rate in Hz received via wl_keyboard.repeat_info (<= 0 = repeat disabled)
+        int32_t   DelayMs = 0;        //!< repeat delay in milliseconds received via wl_keyboard.repeat_info
+        bool      IsHeld  = false;    //!< a repeatable key is currently held down
+        uint32_t  Evdev   = 0;        //!< evdev code of the held key
+        StVirtKey VKey    = ST_VK_NULL; //!< virtual key of the held key
+        uint32_t  Char    = 0;        //!< character generated for the held key press
+        double    DueTime = 0.0;      //!< UpTime (seconds) when the next repeated keydown should be posted
+    } myWlKeyRepeat;
+
+    //@}
+  #endif
+  #if !defined(ST_HAVE_WAYLAND) || defined(ST_WINDOW_BOTH)
+    //! @name backend-specific interface (Xlib)
+    //@{
+    ST_LOCAL bool x11Create();
+    ST_LOCAL void x11ProcessEvents();
+    ST_LOCAL void x11UpdateWindowPos();
+    ST_LOCAL void x11SetFullScreen(bool theFullscreen);
+    ST_LOCAL void x11UpdateChildRect();
+    ST_LOCAL void x11ConvertRectToBacking(StGLBoxPx& theRect,
+                                          const int  theWinId) const;
+    ST_LOCAL bool x11ToClipboard(const StString& theText);
+    ST_LOCAL bool x11FromClipboard(StString& theText);
+
     XEvent             myXEvent = {};
     char               myXInputBuff[32] = {};
-
+    //@}
+  #endif
     std::shared_ptr<StDBusSession> myDBusSession; //!< D-Bus inhibitor of screensaver
 #endif
 

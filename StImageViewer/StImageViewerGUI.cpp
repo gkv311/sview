@@ -569,6 +569,10 @@ void StImageViewerGUI::doAboutProgram(const size_t ) {
 
     StArgumentsMap anInfo;
     anInfo.add(StDictEntry("CPU cores", StString(StThread::countLogicalProcessors()) + StString(" logical processor(s)")));
+    const StString aBackendName = myWindow->getBackendName();
+    if (!aBackendName.isEmpty()) {
+        anInfo.add(StDictEntry("Window backend", aBackendName));
+    }
     getContext().stglFullInfo(anInfo);
 
     StGLMessageBox* aDialog = new StGLMessageBox(this, tr(MENU_HELP_ABOUT), "", scale(512), scale(300));

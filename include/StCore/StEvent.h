@@ -302,6 +302,25 @@ struct StTouchEvent {
         }
     }
 
+    /**
+     * Remove the touch with specified id (all subsequent touches are shifted).
+     */
+    bool removeTouchById(size_t theId) {
+        if(theId == ST_TOUCH_INVALID_ID) {
+            return false;
+        }
+        for(int aTouchIter = 0; aTouchIter < NbTouches; ++aTouchIter) {
+            if(Touches[aTouchIter].Id == theId) {
+                for(int aShiftIter = aTouchIter + 1; aShiftIter < NbTouches; ++aShiftIter) {
+                    Touches[aShiftIter - 1] = Touches[aShiftIter];
+                }
+                Touches[--NbTouches] = StTouch::Empty();
+                return true;
+            }
+        }
+        return false;
+    }
+
 };
 
 /**

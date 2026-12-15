@@ -14,6 +14,7 @@
 #include <StTemplates/StRect.h>
 
 #include <memory>
+#include <vector>
 
 /**
  * Structure holds the paths to font family files.
@@ -247,6 +248,22 @@ class StFTFont {
      * Render special notdef glyph into internal buffer (bitmap).
      */
     ST_CPPEXPORT bool renderGlyphNotdef();
+
+    /**
+     * Render the closed polygon contours into an 8-bit anti-aliased coverage bitmap
+     * using the FreeType rasterizer (the non-zero winding fill rule - contours
+     * with the same winding direction are filled, the opposite one becomes a hole).
+     * The contour points are defined in pixel coordinates with Y axis pointing down.
+     * @param[in] theLib      library instance
+     * @param[in] theContours the list of closed polygon contours (at least 3 points each)
+     * @param[in] theCoverage the resulting coverage buffer (pitch is equal to width)
+     * @param[in] theRect     the bounding rectangle of the coverage within the target image
+     * @return true on success
+     */
+    ST_CPPEXPORT static bool renderContours(const std::shared_ptr<StFTLibrary>& theLib,
+                                            const std::vector<std::vector<StPointD_t> >& theContours,
+                                            std::vector<uint8_t>& theCoverage,
+                                            StRect<int>& theRect);
 
     /**
      * @return true if font contains specified symbol

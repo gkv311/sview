@@ -8,7 +8,17 @@
 #if defined(__linux__) && !defined(__ANDROID__)
 
 #include "StXDisplay.h"
+
 #include <StStrings/StLogger.h>
+
+bool StXDisplay::probeServer() {
+    Display* aDisplay = XOpenDisplay(nullptr);
+    if (aDisplay == nullptr) {
+        return false;
+    }
+    XCloseDisplay(aDisplay);
+    return true;
+}
 
 StXDisplay::StXDisplay()
 : hDisplay(NULL),

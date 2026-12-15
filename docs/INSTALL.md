@@ -22,6 +22,7 @@ sudo apt-get install \
   libconfig++-dev libconfig-dev \
   libfreetype-dev libfontconfig-dev \
   libxrandr-dev libxpm-dev libdbus-1-dev \
+  libwayland-dev wayland-protocols libxkbcommon-dev \
   libopenvr-dev
 ~~~~~
 
@@ -45,6 +46,8 @@ apt-get install \
   libopenal-devel libconfig-devel libconfig-c++-devel libXpm-devel \
   libavcodec-devel libavdevice-devel libavformat-devel libavutil-devel libswscale-devel
 ~~~~~
+
+CMake option `ST_WINDOW_BACKEND` is responsible for building with *Wayland*, *X11* or *both* window backends on Linux platform.
 
 On Windows and macOS please refer to official documentation for each project.
 

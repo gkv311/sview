@@ -37,6 +37,11 @@ class StXDisplay {
 
         public:
 
+    /** Probe the default X server (DISPLAY environment variable). */
+    ST_LOCAL static bool probeServer();
+
+        public:
+
     Display*     hDisplay; // connection to the X-server
     XVisualInfo* hVisInfo; // visual info
     GLXFBConfig  FBCfg;

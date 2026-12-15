@@ -358,6 +358,7 @@ class StApplication {
     StString              myTitle;                 //!< application title
     StOutDevicesList      myDevices;
     StString              myRendId;                //!< renderer ID
+    StString              myWinBackend;            //!< window system backend ID ("X11"/"Wayland", empty - auto)
     int                   myExitCode;
     bool                  myGlDebug;               //!< request debug OpenGL context
     bool                  myIsOpened;              //!< application execution state

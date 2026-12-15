@@ -25,7 +25,7 @@ class StFTFontRegistry {
     /**
      * Default constructor.
      */
-    ST_CPPEXPORT StFTFontRegistry();
+    ST_CPPEXPORT StFTFontRegistry(const std::shared_ptr<StFTLibrary>& theFTLib = nullptr);
 
     /**
      * Destructor.
@@ -75,8 +75,8 @@ class StFTFontRegistry {
     std::vector<StString> myFilesMajor;  //!< major font file names which should present in the system
     std::vector<StString> myFilesMinor;  //!< minor font file names
 
-    StFolder              myFoldersRoot; //!< files tree
-    StHandle<StFTLibrary> myFTLib;       //!< handle to the FT library object
+    StFolder                     myFoldersRoot; //!< files tree
+    std::shared_ptr<StFTLibrary> myFTLib;       //!< handle to the FT library object
 
     std::map<StString, StFTFontFamily> myFonts; //!< map family name -> font files
 

@@ -19,6 +19,8 @@
     #include <sys/sysctl.h>
 #elif defined(__ANDROID__)
     #include <StCore/StAndroidGlue.h>
+#elif defined(ST_HAVE_WAYLAND)
+    #include "xdg-shell-client-protocol.pxx"
 #endif
 
 namespace {
@@ -40,6 +42,169 @@ namespace {
 
 // shared counter for fullscreen windows to detect inactive state
 StAtomic<int32_t> StWindowImpl::myFullScreenWinNb(0);
+
+#if defined(__linux__) && !defined(__ANDROID__)
+
+#if defined(ST_WINDOW_BOTH)
+//! Switch to another window system backend on the same window instance.
+bool StWindowImpl::switchBackend(const StString& theBackend) {
+    StWinBackend aNewBackend = ST_WIN_BACKEND_AUTO;
+    if (theBackend.isEqualsIgnoreCase(stCString("x11"))) {
+        aNewBackend = ST_WIN_BACKEND_X11;
+    } else if (theBackend.isEqualsIgnoreCase(stCString("wayland"))) {
+        aNewBackend = ST_WIN_BACKEND_WAYLAND;
+    }
+    if (aNewBackend == ST_WIN_BACKEND_AUTO || aNewBackend == myBackend) {
+        return false;
+    }
+
+    if (attribs.IsFullScreen) {
+        setFullScreen(false);
+    }
+    close();
+    myBackend = aNewBackend;
+    if (create()) {
+        return true;
+    }
+    // fall back to the other compiled backend
+    myBackend = (myBackend == ST_WIN_BACKEND_X11 ? ST_WIN_BACKEND_WAYLAND : ST_WIN_BACKEND_X11);
+    return create();
+}
+#endif
+
+bool StWindowImpl::create() {
+#if defined(ST_WINDOW_BOTH)
+    if (myBackend == ST_WIN_BACKEND_AUTO) {
+        myBackend = ST_WIN_BACKEND_X11; // backend was not explicitly set by the application
+    }
+    StSearchMonitors::setBackendHint(myBackend);
+    myMonitors.init(); // refresh monitors enumerated for the selected backend
+    if (myBackend == ST_WIN_BACKEND_WAYLAND) {
+        return wlCreate();
+    }
+    return x11Create();
+#elif defined(ST_HAVE_WAYLAND)
+    return wlCreate();
+#else
+    return x11Create();
+#endif
+}
+
+void StWindowImpl::processEvents() {
+#if defined(ST_WINDOW_BOTH)
+    if (myBackend == ST_WIN_BACKEND_WAYLAND) {
+        wlProcessEvents();
+        return;
+    }
+    x11ProcessEvents();
+#elif defined(ST_HAVE_WAYLAND)
+    wlProcessEvents();
+#else
+    x11ProcessEvents();
+#endif
+}
+
+void StWindowImpl::updateWindowPos() {
+#if defined(ST_WINDOW_BOTH)
+    if (myBackend == ST_WIN_BACKEND_WAYLAND) {
+        wlUpdateWindowPos();
+        return;
+    }
+    x11UpdateWindowPos();
+#elif defined(ST_HAVE_WAYLAND)
+    wlUpdateWindowPos();
+#else
+    x11UpdateWindowPos();
+#endif
+}
+
+void StWindowImpl::setFullScreen(bool theFullscreen) {
+#if defined(ST_WINDOW_BOTH)
+    if (myBackend == ST_WIN_BACKEND_WAYLAND) {
+        wlSetFullScreen(theFullscreen);
+        return;
+    }
+    x11SetFullScreen(theFullscreen);
+#elif defined(ST_HAVE_WAYLAND)
+    wlSetFullScreen(theFullscreen);
+#else
+    x11SetFullScreen(theFullscreen);
+#endif
+}
+
+void StWindowImpl::updateChildRect() {
+#if defined(ST_WINDOW_BOTH)
+    if (myBackend == ST_WIN_BACKEND_WAYLAND) {
+        wlUpdateChildRect();
+        return;
+    }
+    x11UpdateChildRect();
+#elif defined(ST_HAVE_WAYLAND)
+    wlUpdateChildRect();
+#else
+    x11UpdateChildRect();
+#endif
+}
+
+void StWindowImpl::convertRectToBacking(StGLBoxPx& theRect,
+                                        const int  theWinId) const {
+#if defined(ST_WINDOW_BOTH)
+    if (myBackend == ST_WIN_BACKEND_WAYLAND) {
+        wlConvertRectToBacking(theRect, theWinId);
+        return;
+    }
+    x11ConvertRectToBacking(theRect, theWinId);
+#elif defined(ST_HAVE_WAYLAND)
+    wlConvertRectToBacking(theRect, theWinId);
+#else
+    x11ConvertRectToBacking(theRect, theWinId);
+#endif
+}
+
+bool StWindowImpl::toClipboard(const StString& theText) {
+#if defined(ST_WINDOW_BOTH)
+    if (myBackend == ST_WIN_BACKEND_WAYLAND) {
+        return wlToClipboard(theText);
+    }
+    return x11ToClipboard(theText);
+#elif defined(ST_HAVE_WAYLAND)
+    return wlToClipboard(theText);
+#else
+    return x11ToClipboard(theText);
+#endif
+}
+
+bool StWindowImpl::fromClipboard(StString& theText) {
+#if defined(ST_WINDOW_BOTH)
+    if (myBackend == ST_WIN_BACKEND_WAYLAND) {
+        return wlFromClipboard(theText);
+    }
+    return x11FromClipboard(theText);
+#elif defined(ST_HAVE_WAYLAND)
+    return wlFromClipboard(theText);
+#else
+    return x11FromClipboard(theText);
+#endif
+}
+
+#endif // __linux__
+
+StString StWindowImpl::getBackendName() const {
+#if defined(ST_WINDOW_BOTH)
+    switch (myBackend) {
+        case ST_WIN_BACKEND_X11:     return StString("X11");
+        case ST_WIN_BACKEND_WAYLAND: return StString("Wayland");
+        default: break;
+    }
+    return StString();
+#elif defined(ST_HAVE_WAYLAND)
+    return StString("Wayland");
+#elif defined(__linux__)
+    return StString("X11");
+#else
+    return StString();
+#endif
+}
 
 StWindowImpl::StWindowImpl(const std::shared_ptr<StResourceManager>& theResMgr,
                            const StNativeWin_t theParentWindow)
@@ -247,6 +412,18 @@ void StWindowImpl::close() {
     hide(ST_WIN_MASTER);
     hide(ST_WIN_SLAVE);
 
+#if defined(ST_HAVE_WAYLAND)
+  #if defined(ST_WINDOW_BOTH)
+    if(!myMaster.stWlDisplay.isNull())
+  #endif
+    {
+        // release data device objects before the wl_display disconnection
+        wlCloseDataDevice();
+        // release keymap parsing objects
+        wlCloseKeyboard();
+    }
+#endif
+
     // close GL contexts
     myGlContext.reset();
     mySlave.close();
@@ -272,7 +449,9 @@ void StWindowImpl::close() {
     }
 #endif
 
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(ST_HAVE_WAYLAND)
+    myMonitors.registerUpdater(false);
+#elif defined(__linux__) && !defined(__ANDROID__)
     // window will no more receive Xlib events - unregister global updater
     myMonitors.registerUpdater(false);
 #endif
@@ -324,6 +503,30 @@ void StWindowImpl::setTitle(const StString& theTitle) {
     myIsUpdated = true;
 #elif defined(__ANDROID__)
     //
+#elif defined(ST_HAVE_WAYLAND)
+#if defined(ST_WINDOW_BOTH)
+    if(!myMaster.stWlDisplay.isNull()) {
+#endif
+    if (myMaster.hXdgTop != nullptr) {
+        xdg_toplevel_set_title(myMaster.hXdgTop.get(), myWindowTitle.toCString());
+        wl_display_flush(myMaster.stWlDisplay->getWlDisplay());
+    }
+    if (myMaster.isCsdFrame && myMaster.isMapped && !attribs.IsFullScreen) {
+        // redraw the title text within the client-side decorations
+        wlCsdDrawFrame(myMaster, myRectNorm.width(), myRectNorm.height());
+        wl_display_flush(myMaster.stWlDisplay->getWlDisplay());
+    }
+#if defined(ST_WINDOW_BOTH)
+    } else if(myMaster.hWindow != 0) {
+        XTextProperty aTitleProperty = {NULL, 0, 0, 0};
+        aTitleProperty.encoding = None;
+        char* aTitle = (char* )myWindowTitle.toCString();
+        Xutf8TextListToTextProperty(myMaster.getDisplay(), &aTitle, 1, XUTF8StringStyle,  &aTitleProperty);
+        XSetWMName(myMaster.getDisplay(), myMaster.hWindow, &aTitleProperty);
+        XSetWMProperties(myMaster.getDisplay(), myMaster.hWindow, &aTitleProperty, &aTitleProperty, NULL, 0, NULL, NULL, NULL);
+        XFree(aTitleProperty.value);
+    }
+#endif
 #elif defined(__linux__)
     if(myMaster.hWindow != 0) {
         XTextProperty aTitleProperty = {NULL, 0, 0, 0};
@@ -383,6 +586,11 @@ void StWindowImpl::getAttributes(StWinAttr* theAttributes) const {
                 break;
             case StWinAttr_ExclusiveFullScreen:
                 anIter[1] = (StWinAttr)attribs.IsExclusiveFullScr;
+                break;
+            case StWinAttr_WindowBackend:
+#if defined(ST_WINDOW_BOTH)
+                anIter[1] = (StWinAttr )myBackend;
+#endif
                 break;
             default:
                 ST_DEBUG_LOG("UNKNOWN window attribute #" + anIter[0] + " requested");
@@ -500,6 +708,11 @@ void StWindowImpl::setAttributes(const StWinAttr* theAttributes) {
                 break;
             case StWinAttr_ExclusiveFullScreen:
                 attribs.IsExclusiveFullScr = (anIter[1] == 1);
+                break;
+            case StWinAttr_WindowBackend:
+#if defined(ST_WINDOW_BOTH)
+                myBackend = (StWinBackend )anIter[1];
+#endif
                 break;
             default:
                 ST_DEBUG_LOG("UNKNOWN window attribute #" + anIter[0] + " requested");
@@ -624,8 +837,6 @@ void StWindowImpl::updateBlockSleep() {
         myParentWin->setWakeLock(myWindowTitle, toWakeLock);
     }
 #elif defined(__linux__)
-    static constexpr char ST_XDG_SCREENSAVER[] = "xdg-screensaver"; // "/usr/bin/xdg-screensaver"
-
     BlockSleep anInhibit = BlockSleep_OFF;
     if (attribs.ToBlockSleepDisplay) {
         anInhibit = BlockSleep_DISPLAY;
@@ -636,6 +847,13 @@ void StWindowImpl::updateBlockSleep() {
         return;
     }
 
+#if defined(ST_HAVE_WAYLAND) && !defined(ST_WINDOW_BOTH)
+    // xdg-screensaver can not target a wl_surface;
+    // TODO: use zwp_idle_inhibit_manager_v1 protocol extension
+#else
+    static constexpr char ST_XDG_SCREENSAVER[] = "xdg-screensaver"; // "/usr/bin/xdg-screensaver"
+#endif
+
     if (anInhibit != BlockSleep_OFF) {
         if (myDBusSession.get() == nullptr) {
             myDBusSession = std::make_shared<StDBusSession>();
@@ -645,6 +863,7 @@ void StWindowImpl::updateBlockSleep() {
             return;
         }
 
+    #if !defined(ST_HAVE_WAYLAND) || defined(ST_WINDOW_BOTH)
         if (myMaster.stXDisplay.isNull() || myMaster.hWindow == 0) {
             return;
         }
@@ -657,6 +876,7 @@ void StWindowImpl::updateBlockSleep() {
             ST_ERROR_LOG(ST_XDG_SCREENSAVER + ": " + anOutput);
         }
         myBlockSleep = anInhibit;
+    #endif
     } else {
         if (myDBusSession.get() != nullptr && myDBusSession->isInhibited()) {
             myDBusSession->uninhibit();
@@ -664,6 +884,7 @@ void StWindowImpl::updateBlockSleep() {
             return;
         }
 
+    #if !defined(ST_HAVE_WAYLAND) || defined(ST_WINDOW_BOTH)
         if (myMaster.stXDisplay.isNull() || myMaster.hWindow == 0) {
             return;
         }
@@ -676,6 +897,7 @@ void StWindowImpl::updateBlockSleep() {
             ST_ERROR_LOG(ST_XDG_SCREENSAVER + ": " + anOutput);
         }
         myBlockSleep = BlockSleep_OFF;
+    #endif
     }
 #endif
 }
@@ -733,6 +955,19 @@ void StWindowImpl::show(const int theWinNum) {
         }
     #elif defined(__ANDROID__)
         ///
+    #elif defined(ST_HAVE_WAYLAND)
+        if (!myMaster.stWlDisplay.isNull()) {
+            wlMapWindow(myMaster, myWindowTitle);
+        }
+      #if defined(ST_WINDOW_BOTH)
+        else {
+            if(myMaster.hWindow != 0) {
+                XMapWindow(myMaster.getDisplay(), myMaster.hWindow);
+            } else if(myMaster.hWindowGl != 0) {
+                XMapWindow(myMaster.getDisplay(), myMaster.hWindowGl);
+            }
+        }
+      #endif
     #elif defined(__linux__)
         if(!myMaster.stXDisplay.isNull()) {
             if(myMaster.hWindow != 0) {
@@ -755,6 +990,15 @@ void StWindowImpl::show(const int theWinNum) {
         }
     #elif defined(__ANDROID__)
         ///
+    #elif defined(ST_HAVE_WAYLAND)
+        if (!mySlave.stWlDisplay.isNull()) {
+            wlMapWindow(mySlave, StString());
+        }
+      #if defined(ST_WINDOW_BOTH)
+        else if(!mySlave.stXDisplay.isNull() && mySlave.hWindowGl != 0) {
+            XMapWindow(mySlave.getDisplay(), mySlave.hWindowGl);
+        }
+      #endif
     #elif defined(__linux__)
         if(!mySlave.stXDisplay.isNull() && mySlave.hWindowGl != 0) {
             XMapWindow(mySlave.getDisplay(), mySlave.hWindowGl);
@@ -777,6 +1021,22 @@ void StWindowImpl::hide(const int theWinNum) {
         }
     #elif defined(__ANDROID__)
         ///
+    #elif defined(ST_HAVE_WAYLAND)
+      #if defined(ST_WINDOW_BOTH)
+        if(!myMaster.stWlDisplay.isNull()) {
+            wlUnmapWindow(myMaster);
+        } else {
+            if(myMaster.hWindow != 0) {
+                XUnmapWindow(myMaster.getDisplay(), myMaster.hWindow);
+                myIsUpdated = true; // ?
+            } else if(myMaster.hWindowGl != 0) {
+                XUnmapWindow(myMaster.getDisplay(), myMaster.hWindowGl);
+                myIsUpdated = true; // ?
+            }
+        }
+      #else
+        wlUnmapWindow(myMaster);
+      #endif
     #elif defined(__linux__)
         if(!myMaster.stXDisplay.isNull()) {
             if(myMaster.hWindow != 0) {
@@ -798,6 +1058,17 @@ void StWindowImpl::hide(const int theWinNum) {
         }
     #elif defined(__ANDROID__)
         ///
+    #elif defined(ST_HAVE_WAYLAND)
+      #if defined(ST_WINDOW_BOTH)
+        if(!mySlave.stWlDisplay.isNull()) {
+            wlUnmapWindow(mySlave);
+        } else if(!mySlave.stXDisplay.isNull() && mySlave.hWindowGl != 0) {
+            XUnmapWindow(mySlave.getDisplay(), mySlave.hWindowGl);
+            myIsUpdated = true; // ?
+        }
+      #else
+        wlUnmapWindow(mySlave);
+      #endif
     #elif defined(__linux__)
         if(!mySlave.stXDisplay.isNull() && mySlave.hWindowGl != 0) {
             XUnmapWindow(mySlave.getDisplay(), mySlave.hWindowGl);
@@ -822,6 +1093,27 @@ void StWindowImpl::showCursor(bool toShow) {
     }
 #elif defined(__ANDROID__)
     ///
+#elif defined(ST_HAVE_WAYLAND)
+    if (!myMaster.stWlDisplay.isNull()) {
+        wl_pointer* aPointer = myMaster.stWlDisplay->getWlPointer();
+        if (aPointer != nullptr) {
+            if (toShow) {
+                myMaster.stWlDisplay->setCursor(aPointer, myWlSerial,
+                                                myMonitors[myWinOnMonitorId].getScale());
+            } else {
+                wl_pointer_set_cursor(aPointer, myWlSerial, NULL, 0, 0);
+            }
+        }
+    }
+  #if defined(ST_WINDOW_BOTH)
+    else {
+        if(toShow) {
+            XUndefineCursor(myMaster.getDisplay(), myMaster.hWindowGl);
+        } else {
+            myMaster.setupNoCursor();
+        }
+    }
+  #endif
 #elif defined(__linux__)
     if(toShow) {
         XUndefineCursor(myMaster.getDisplay(), myMaster.hWindowGl);
@@ -876,6 +1168,19 @@ void StWindowImpl::setPlacement(const StRectI_t& theRect,
                      aRect.left, aRect.top, aRect.right - aRect.left, aRect.bottom - aRect.top,
                      SWP_NOACTIVATE);
     }
+#elif defined(ST_HAVE_WAYLAND)
+  #if defined(ST_WINDOW_BOTH)
+    if(!myMaster.stWlDisplay.isNull()) {
+        // myIsUpdated flag above triggers repositioning of the subsurface on Wayland
+    } else if(!attribs.IsFullScreen && myMaster.hWindow != 0) {
+        XMoveResizeWindow(myMaster.getDisplay(), myMaster.hWindow,
+                          myRectNorm.left(),  myRectNorm.top(),
+                          myRectNorm.width(), myRectNorm.height());
+        XFlush(myMaster.getDisplay());
+    }
+  #else
+    // myIsUpdated flag above triggers repositioning of the subsurface on Wayland
+  #endif
 #elif defined(__linux__)
     if(!myMaster.stXDisplay.isNull() && !attribs.IsFullScreen && myMaster.hWindow != 0) {
         XMoveResizeWindow(myMaster.getDisplay(), myMaster.hWindow,
@@ -1048,6 +1353,33 @@ StPointD_t StWindowImpl::getMousePos() {
     if(myMaster.hWindowGl != NULL) {
         return myMousePt;
     }
+#elif defined(ST_HAVE_WAYLAND)
+    (void )aWinRect;
+  #if defined(ST_WINDOW_BOTH)
+    if (!myMaster.stWlDisplay.isNull()) {
+        return myMousePt;
+    }
+    if(myMaster.hWindowGl != 0) {
+        Window childReturn;
+        Window rootReturn = DefaultRootWindow(myMaster.getDisplay());
+        int rootX = 0;
+        int rootY = 0;
+        int winX = 0;
+        int winY = 0;
+        unsigned int maskReturn;
+        XQueryPointer(myMaster.getDisplay(), myMaster.hWindowGl,
+                      &rootReturn, &childReturn,
+                      &rootX, &rootY, &winX, &winY, &maskReturn);
+
+        correctTiledCursor(winX, winY);
+        return StPointD_t((double )winX / (double )aWinRect.width(),
+                          (double )winY / (double )aWinRect.height());
+    }
+  #else
+    if (myMaster.hWlSurface != nullptr) {
+        return myMousePt;
+    }
+  #endif
 #elif defined(__linux__)
     if(myMaster.hWindowGl != 0) {
         Window childReturn;

@@ -325,6 +325,8 @@ void StGLRootWidget::stglResize(const StGLBoxPx& theViewPort,
                                 float theAspect) {
     const int  aNewSizeX = theViewPort.width();
     const int  aNewSizeY = theViewPort.height();
+    //ST_DEBUG_LOG("StGLRootWidget::stglResize viewport " + StString(aNewSizeX) + "x" + StString(aNewSizeY)
+    //          + " aspect=" + StString(theAspect));
     const bool isChanged = myRectPxFull.right()  != aNewSizeX
                         || myRectPxFull.bottom() != aNewSizeY
                         || myMarginsPx != theMargins

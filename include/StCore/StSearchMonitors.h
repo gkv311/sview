@@ -9,6 +9,9 @@
 #define __StSearchMonitors_h_
 
 #include <StCore/StMonitor.h>
+#if defined(ST_WINDOW_BOTH)
+    #include <StCore/StWindow.h> // for StWinBackend enumeration
+#endif
 
 #include <vector>
 
@@ -90,11 +93,19 @@ class StSearchMonitors {
     ST_LOCAL static void setupGlobalDisplay(const StMonitor& theDisplay);
     friend class StAndroidGlue;
 #elif defined(__linux__)
+    #if defined(ST_HAVE_WAYLAND)
+    /**
+     * Function retrieves displays' configuration from Wayland outputs
+     */
+    ST_LOCAL void findMonitorsWayland();
+    #endif
+    #if !defined(ST_HAVE_WAYLAND) || defined(ST_WINDOW_BOTH)
     /**
      * Function retrieves displays' configuration from XRandr extension
      */
     ST_LOCAL void findMonitorsXRandr();
     ST_LOCAL static bool getXRootSize(int& sizeX, int& sizeY);
+    #endif
 #endif
 
     /**
@@ -111,6 +122,15 @@ class StSearchMonitors {
      * (e.g. window listens to messages about configuration changes).
      */
     ST_CPPEXPORT void registerUpdater(const bool theIsUpdater);
+
+#if defined(ST_WINDOW_BOTH)
+    /**
+     * Set the window system backend preference for displays' enumeration
+     * (defined within both-backends builds only).
+     * Re-initializes global monitors cache to follow the specified backend.
+     */
+    ST_CPPEXPORT static void setBackendHint(const StWinBackend theBackend);
+#endif
 
         protected:
 

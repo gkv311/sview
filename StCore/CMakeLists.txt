@@ -11,7 +11,10 @@ set (USED_SRCFILES
   StWindowImplAnd.cpp
   StWindowImplLin.cpp
   StWindowImplWin.cpp
+  StWindowImplWl.cpp
+  StWindowImplWlCsd.cpp
   StWinHandles.cpp
+  StWlDisplay.cpp
   StXDisplay.cpp
 )
 set (USED_MMFILES
@@ -41,11 +44,20 @@ set (USED_INCFILES
   StEventsBuffer.h
   stvkeysandroid.h
   stvkeyscarbon.h
+  stvkeyswayland.h
   stvkeysxarray.h
   StWindowImpl.h
   StWinHandles.h
   StXDisplay.h
 )
+if (USE_WAYLAND)
+  list (APPEND USED_INCFILES StWlDisplay.h xdg-shell-client-protocol.pxx xdg-shell-client-protocol-impl.pxx
+                              xdg-decoration-client-protocol.pxx xdg-decoration-client-protocol-impl.pxx)
+endif()
+if (USE_WAYLAND AND NOT USE_XLIB)
+  set_source_files_properties (StWindowImplLin.cpp PROPERTIES HEADER_FILE_ONLY TRUE)
+  set_source_files_properties (StXDisplay.cpp PROPERTIES HEADER_FILE_ONLY TRUE)
+endif()
 
 set (USED_RESFILES "")
 if (WIN32)
@@ -79,6 +91,7 @@ endforeach()
 
 # external dependencies
 include_directories (../3rdparty/include)
+target_link_libraries (${PROJECT_NAME} PRIVATE freetype)
 if (WIN32)
   target_link_libraries (${PROJECT_NAME} PRIVATE user32 gdi32 advapi32 comdlg32 shell32 winmm setupapi)
 elseif (APPLE)
@@ -88,6 +101,9 @@ elseif (ANDROID)
   target_link_libraries (${PROJECT_NAME} PRIVATE android)
 endif()
 target_link_libraries (${PROJECT_NAME} PRIVATE ${ST_OPENGL_LIBRARIES})
+if (USE_WAYLAND)
+  target_link_libraries (${PROJECT_NAME} PRIVATE PkgConfig::WAYLAND PkgConfig::XKBCOMMON)
+endif()
 if (USE_XLIB)
   target_link_libraries (${PROJECT_NAME} PRIVATE X11::Xrandr X11::Xext X11::Xpm X11::X11)
 endif()
