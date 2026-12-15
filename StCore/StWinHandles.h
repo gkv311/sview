@@ -237,47 +237,47 @@ class StWinHandles {
         public:
 
 #ifdef _WIN32
-    size_t          ThreadWnd;      //!< id of the thread, in wich window was created
+    size_t          ThreadWnd = 0;  //!< id of the thread, in wich window was created
     StCondition     EventMsgThread; //!< special event to check message thread active state
-    HWND            hWindow; // WinAPI windows' handles
-    HWND            hWindowGl;
-    HWND            hWinTmp; // temporary window
+    HWND            hWindow = 0;    // WinAPI windows' handles
+    HWND            hWindowGl = 0;
+    HWND            hWinTmp = 0;    // temporary window
     StStringUtfWide ClassBase;      //!< WinAPI classes' names
     StStringUtfWide ClassGL;
     StStringUtfWide ClassTmp;
-    ATOM            myMKeyStop;
-    ATOM            myMKeyPlay;
-    ATOM            myMKeyPrev;
-    ATOM            myMKeyNext;
+    ATOM            myMKeyStop = 0;
+    ATOM            myMKeyPlay = 0;
+    ATOM            myMKeyPrev = 0;
+    ATOM            myMKeyNext = 0;
 
     StMutex         myMutex;
-    size_t          ThreadGL;       //!< id of the thread, in which rendering contexts were created
-    HDC             hDC; // WinAPI Device Descriptor handle
-    StWinGlrcH      hRC; // WinAPI Rendering Context handle
+    size_t          ThreadGL = 0; //!< id of the thread, in which rendering contexts were created
+    HDC             hDC = 0;      //!< WinAPI Device Descriptor handle
+    StWinGlrcH      hRC;          //!< WinAPI Rendering Context handle
 #elif defined(__APPLE__)
-    StCocoaWin*     hWindow;
-    StCocoaView*    hViewGl;
+    StCocoaWin*     hWindow = nullptr;
+    StCocoaView*    hViewGl = nullptr;
 #elif defined(__ANDROID__)
-    ANativeWindow*  hWindowGl;
+    ANativeWindow*  hWindowGl = nullptr;
     StWinGlrcH      hRC;
 #elif defined(__linux__)
-    Window          hWindow; // X-window handle
-    Window          hWindowGl; // X-window handle for undecorated GL window
-    StXDisplayH     stXDisplay; // X-server display connection
-    StWinGlrcH      hRC; // X-GLX rendering context
+    Window          hWindow = 0;   // X-window handle
+    Window          hWindowGl = 0; // X-window handle for undecorated GL window
+    StXDisplayH     stXDisplay;    // X-server display connection
+    StWinGlrcH      hRC;           // X-GLX rendering context
 
-    Pixmap          iconImage; // icon stuff
-    Pixmap          iconShape;
+    Pixmap          iconImage = 0; // icon stuff
+    Pixmap          iconShape = 0;
 
-    Atom            xDNDRequestType; // X Drag & Drop stuff
-    Window          xDNDSrcWindow;
-    int             xDNDVersion;
-    int             xrandrEventBase;
-    bool            isRecXRandrEvents;
+    Atom            xDNDRequestType = None; // X Drag & Drop stuff
+    Window          xDNDSrcWindow = 0;
+    int             xDNDVersion = 0;
+    int             xrandrEventBase = 0;
+    bool            isRecXRandrEvents = false;
 #endif
 
 #if defined(ST_HAVE_EGL) || defined(__ANDROID__)
-    EGLSurface      eglSurface; //!< EGL surface (window)
+    EGLSurface eglSurface = EGL_NO_SURFACE; //!< EGL surface (window)
 #endif
 
 };

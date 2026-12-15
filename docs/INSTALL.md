@@ -21,7 +21,7 @@ sudo apt-get install \
   libavcodec-dev libavdevice-dev libavformat-dev libavutil-dev libswscale-dev \
   libconfig++-dev libconfig-dev \
   libfreetype-dev libfontconfig-dev \
-  libxrandr-dev libxpm-dev \
+  libxrandr-dev libxpm-dev libdbus-1-dev \
   libopenvr-dev
 ~~~~~
 

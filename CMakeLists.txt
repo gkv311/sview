@@ -258,6 +258,10 @@ else()
   endif()
   message (STATUS "X11_INCLUDE_DIR=${X11_INCLUDE_DIR}")
 
+  # D-Bus for screensaver inhibition (Linux desktops)
+  find_package (PkgConfig REQUIRED)
+  pkg_check_modules (DBUS REQUIRED IMPORTED_TARGET dbus-1)
+
   include (adm/cmake/FindLibconfigCpp.cmake)
   if (NOT LIBCONFIGCPP_FOUND)
     message (FATAL_ERROR "could not find libconfig++, please set LIBCONFIGCPP_DIR variable" )

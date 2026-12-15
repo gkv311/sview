@@ -8,6 +8,8 @@ sView yy.MM (in development)
 -----------------------------------------------------------------------------------------------------------------------
 
 - Linux - fixed language autodetection.
+- Linux - D-Bus `org.freedesktop.ScreenSaver` is now used to keep display on
+          instead of `xdg-screensaver` that doesn't work on some systems.
 - Movie Player - added handling of right-first flag within frame sequence videos.
 - Image Viewer - Left/Right swap flag is now reset after saving JPS metadata.
 - Fixed misbehavior of double-click in some scenarios.

@@ -339,34 +339,11 @@ bool StWinGlrc::makeCurrent(GLXDrawable theDrawable) {
 
 StWinHandles::StWinHandles()
 #ifdef _WIN32
-: ThreadWnd(0),
-  EventMsgThread(true),
-  hWindow(NULL),
-  hWindowGl(NULL),
-  hWinTmp(NULL),
+: EventMsgThread(true),
   myMKeyStop(GlobalAddAtom(MAKEINTATOM(VK_MEDIA_STOP))),
   myMKeyPlay(GlobalAddAtom(MAKEINTATOM(VK_MEDIA_PLAY_PAUSE))),
   myMKeyPrev(GlobalAddAtom(MAKEINTATOM(VK_MEDIA_PREV_TRACK))),
-  myMKeyNext(GlobalAddAtom(MAKEINTATOM(VK_MEDIA_NEXT_TRACK))),
-  ThreadGL(0),
-  hDC(NULL)
-#elif defined(__ANDROID__)
-: hWindowGl(NULL)
-#elif defined(__linux__)
-: hWindow(0),
-  hWindowGl(0),
-  stXDisplay(),
-  iconImage(0),
-  iconShape(0),
-  xDNDRequestType(None),
-  xDNDSrcWindow(0),
-  xDNDVersion(0),
-  xrandrEventBase(0),
-  isRecXRandrEvents(false)
-#endif
-#if defined(ST_HAVE_EGL) || defined(__ANDROID__)
-  ,
-  eglSurface(EGL_NO_SURFACE)
+  myMKeyNext(GlobalAddAtom(MAKEINTATOM(VK_MEDIA_NEXT_TRACK)))
 #endif
 {
     //

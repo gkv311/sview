@@ -26,7 +26,7 @@ jobs:
           libgl-dev \
           libfreetype-dev libfontconfig-dev \
           libconfig++-dev libconfig-dev \
-          libxrandr-dev libxpm-dev \
+          libxrandr-dev libxpm-dev libdbus-1-dev \
           libavcodec-dev libavdevice-dev libavformat-dev libavutil-dev libswscale-dev
     - name: Configure project
       env:
@@ -97,7 +97,7 @@ jobs:
           libgl-dev \
           libfreetype-dev libfontconfig-dev \
           libconfig++-dev libconfig-dev \
-          libxrandr-dev libxpm-dev \
+          libxrandr-dev libxpm-dev libdbus-1-dev \
           libavcodec-dev libavdevice-dev libavformat-dev libavutil-dev libswscale-dev
     - name: Build
       run: |

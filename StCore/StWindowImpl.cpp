@@ -13,6 +13,8 @@
 #include <StThreads/StThread.h>
 #include <StGL/StGLContext.h>
 
+#include "StDBusSession.h"
+
 #ifdef __APPLE__
     #include <sys/sysctl.h>
 #elif defined(__ANDROID__)
@@ -79,13 +81,6 @@ StWindowImpl::StWindowImpl(const std::shared_ptr<StResourceManager>& theResMgr,
 #elif (defined(__APPLE__))
   mySleepAssert(0),
 #endif
-  myToResetDevice(false),
-  myIsUpdated(false),
-  myIsActive(false),
-  myIsPaused(false),
-  myBlockSleep(BlockSleep_OFF),
-  myIsSystemLocked(false),
-  myIsDispChanged(false),
   myAlignDL(0),
   myAlignDR(0),
   myAlignDT(0),
@@ -629,11 +624,28 @@ void StWindowImpl::updateBlockSleep() {
         myParentWin->setWakeLock(myWindowTitle, toWakeLock);
     }
 #elif defined(__linux__)
-    static const char ST_XDG_SCREENSAVER[] = "xdg-screensaver"; // "/usr/bin/xdg-screensaver"
-    if(attribs.ToBlockSleepDisplay) { // || attribs.ToBlockSleepSystem
-        if(myBlockSleep == BlockSleep_DISPLAY
-        || myMaster.stXDisplay.isNull()
-        || myMaster.hWindow == 0) {
+    static constexpr char ST_XDG_SCREENSAVER[] = "xdg-screensaver"; // "/usr/bin/xdg-screensaver"
+
+    BlockSleep anInhibit = BlockSleep_OFF;
+    if (attribs.ToBlockSleepDisplay) {
+        anInhibit = BlockSleep_DISPLAY;
+    } else if (attribs.ToBlockSleepSystem) {
+        anInhibit = BlockSleep_SYSTEM;
+    }
+    if (myBlockSleep == anInhibit) {
+        return;
+    }
+
+    if (anInhibit != BlockSleep_OFF) {
+        if (myDBusSession.get() == nullptr) {
+            myDBusSession = std::make_shared<StDBusSession>();
+        }
+        if (myDBusSession->inhibit(attribs.ToBlockSleepSystem, attribs.ToBlockSleepDisplay)) {
+            myBlockSleep = anInhibit;
+            return;
+        }
+
+        if (myMaster.stXDisplay.isNull() || myMaster.hWindow == 0) {
             return;
         }
 
@@ -644,11 +656,15 @@ void StWindowImpl::updateBlockSleep() {
         } else if (aRes != 0 && !anOutput.isEmpty()) {
             ST_ERROR_LOG(ST_XDG_SCREENSAVER + ": " + anOutput);
         }
+        myBlockSleep = anInhibit;
+    } else {
+        if (myDBusSession.get() != nullptr && myDBusSession->isInhibited()) {
+            myDBusSession->uninhibit();
+            myBlockSleep = BlockSleep_OFF;
+            return;
+        }
 
-        myBlockSleep = BlockSleep_DISPLAY;
-    } else if(myBlockSleep != BlockSleep_OFF) {
-        if(myMaster.stXDisplay.isNull()
-        || myMaster.hWindow == 0) {
+        if (myMaster.stXDisplay.isNull() || myMaster.hWindow == 0) {
             return;
         }
 

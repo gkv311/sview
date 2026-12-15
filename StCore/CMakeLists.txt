@@ -3,6 +3,7 @@ project (StCore)
 set (USED_SRCFILES
   StAndroidGlue.cpp
   StApplication.cpp
+  StDBusSession.cpp
   StKeysState.cpp
   StSearchMonitors.cpp
   StWindow.cpp
@@ -36,6 +37,7 @@ set (USED_INCFILES
   ../include/StCore/StWinErrorCodes.h
   StCocoaView.h
   StCocoaWin.h
+  StDBusSession.h
   StEventsBuffer.h
   stvkeysandroid.h
   stvkeyscarbon.h
@@ -88,6 +90,10 @@ endif()
 target_link_libraries (${PROJECT_NAME} PRIVATE ${ST_OPENGL_LIBRARIES})
 if (USE_XLIB)
   target_link_libraries (${PROJECT_NAME} PRIVATE X11::Xrandr X11::Xext X11::Xpm X11::X11)
+endif()
+if (DBUS_FOUND)
+  add_definitions (-DST_HAVE_DBUS)
+  target_link_libraries (${PROJECT_NAME} PRIVATE PkgConfig::DBUS)
 endif()
 if (USE_LIBCONFIG)
   target_link_libraries (${PROJECT_NAME} PRIVATE libconfig++)

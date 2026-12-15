@@ -33,12 +33,13 @@
     class NSOpenGLContext;
 #endif
 
+class StDBusSession;
 class StGLContext;
 class StThread;
 
 /**
  * This class represents implementation of
- * all main routines for GLwindow managment.
+ * all main routines for OpenGL window management.
  */
 class StWindowImpl {
 
@@ -384,40 +385,42 @@ class StWindowImpl {
                                                PTOUCHINPUT pInputs,
                                                int         cbSize);
     typedef BOOL (WINAPI *CloseTouchInputHandle_t)(HTOUCHINPUT hTouchInput);
-    RegisterTouchWindow_t   myRegisterTouchWindow;
-    UnregisterTouchWindow_t myUnregisterTouchWindow;
-    GetTouchInputInfo_t     myGetTouchInputInfo;
-    CloseTouchInputHandle_t myCloseTouchInputHandle;
-    TOUCHINPUT*             myTmpTouches;
-    int                     myNbTmpTouches;
+    RegisterTouchWindow_t   myRegisterTouchWindow = nullptr;
+    UnregisterTouchWindow_t myUnregisterTouchWindow = nullptr;
+    GetTouchInputInfo_t     myGetTouchInputInfo = nullptr;
+    CloseTouchInputHandle_t myCloseTouchInputHandle = nullptr;
+    TOUCHINPUT*             myTmpTouches = nullptr;
+    int                     myNbTmpTouches = 0;
 
     StSearchMonitors   myMsgMonitors;     //!< available monitors, accessed from message thread
-    POINT              myPointTest;       //!< temporary point object to verify cached window position
+    POINT              myPointTest = {};  //!< temporary point object to verify cached window position
     std::shared_ptr<StThread> myMsgThread;//!< dedicated thread for window message loop
     StCondition        myEventInitWin;    //!< special event waited from createWindows() thread
     StCondition        myEventInitGl;
     StCondition        myEventQuit;       //!< quit message thread event
     StCondition        myEventCursorShow;
     StCondition        myEventCursorHide;
-    MSG                myEvent;           //!< message for windows' message loop
-    MSG                myEvent2;
+    MSG                myEvent = {};      //!< message for windows' message loop
+    MSG                myEvent2 = {};
 #elif defined(__APPLE__)
     StCocoaCoords      myCocoaCoords;
     IOPMAssertionLevel mySleepAssert;     //!< prevent system going to sleep
 #elif defined(__ANDROID__)
     //
 #else
-    XEvent             myXEvent;
-    char               myXInputBuff[32];
+    XEvent             myXEvent = {};
+    char               myXInputBuff[32] = {};
+
+    std::shared_ptr<StDBusSession> myDBusSession; //!< D-Bus inhibitor of screensaver
 #endif
 
-    bool               myToResetDevice;   //!< indicate device lost state
-    bool               myIsUpdated;       //!< helper flag on window movements updates
-    bool               myIsActive;        //!< window visible state
-    bool               myIsPaused;        //!< window is in background
-    BlockSleep         myBlockSleep;      //!< indicates that display sleep was blocked or not
-    bool               myIsSystemLocked;   //!< flag indicating that user session is in locked state
-    volatile bool      myIsDispChanged;   //!< monitors reconfiguration event
+    bool               myToResetDevice  = false;          //!< indicate device lost state
+    bool               myIsUpdated      = false;          //!< helper flag on window movements updates
+    bool               myIsActive       = false;          //!< window visible state
+    bool               myIsPaused       = false;          //!< window is in background
+    BlockSleep         myBlockSleep     = BlockSleep_OFF; //!< indicates that display sleep was blocked or not
+    bool               myIsSystemLocked = false;          //!< flag indicating that user session is in locked state
+    volatile bool      myIsDispChanged  = false;          //!< monitors reconfiguration event
 
     /**
      * Window attributes structure for internal use.
