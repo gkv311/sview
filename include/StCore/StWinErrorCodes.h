@@ -36,6 +36,11 @@ enum StWinErrorCodes {
     STWIN_ERROR_X_GLRC_CREATE = 203,
     STWIN_ERROR_X_CREATEWIN = 204,
 
+    // wayland error codes
+    STWIN_ERROR_WL_OPENDISPLAY = 400,
+    STWIN_ERROR_WL_CREATEWIN   = 401,
+    STWIN_ERROR_WL_GLRC_CREATE = 402,
+
     // x-window error codes
     STWIN_ERROR_COCOA_NO_APP    = 300,
     STWIN_ERROR_COCOA_NO_GL     = 301,
