@@ -118,13 +118,14 @@ class StFileNode : public StNode {
 
     /**
      * Detect absolute DOS-path also used in Windows.
-     * The total path length is limited to 256 chatacters.
+     * The total path length is limited to 256 characters.
      * Sample path:
      *   C:\folder\file
      * @return true if DOS path syntax detected.
      */
     ST_LOCAL static bool isDosPath(const StCString& thePath) {
-        return thePath[0] != stUtf32_t('\0') && thePath[1] == stUtf32_t(':');
+        return thePath.Length >= 2
+            && thePath[0] != stUtf32_t('\0') && thePath[1] == stUtf32_t(':');
     }
 
     /**
@@ -165,7 +166,8 @@ class StFileNode : public StNode {
      * @return true if UNIX path syntax detected.
      */
     ST_LOCAL static bool isUnixPath(const StCString& thePath) {
-        return thePath[0] == stUtf32_t('/') && thePath[1] != stUtf32_t('/');
+        return thePath[0] == stUtf32_t('/')
+            && (thePath.Length < 2 || thePath[1] != stUtf32_t('/'));
     }
 
     /**
