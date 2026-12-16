@@ -47,6 +47,11 @@ class StGLPlayList : public StGLWidget {
         return myFitMargins;
     }
 
+    /**
+     * Enable or disable automatic scrolling of the list to keep the activated (current) item visible.
+     */
+    ST_LOCAL void setFollowActive(const bool theToEnable) { myToFollowActive = theToEnable; }
+
         public:  //! @name Signals
 
     struct {
@@ -61,10 +66,12 @@ class StGLPlayList : public StGLWidget {
     ST_LOCAL void updateList();
     ST_LOCAL void doResetList();
     ST_LOCAL void doChangeItem(const size_t );
+    ST_LOCAL void doPositionChange(const size_t );
     ST_LOCAL void doItemClick(const size_t );
     ST_LOCAL void doMouseClick  (const int theBtnId);
     ST_LOCAL void doMouseUnclick(const int theBtnId);
     ST_LOCAL void resizeWidth();
+    ST_LOCAL void scrollToActive();
 
         protected:
 
@@ -74,27 +81,29 @@ class StGLPlayList : public StGLWidget {
 
         private:
 
-    StGLMenu*            myMenu;         //!< menu with items
-    StMarginsI           myFitMargins;   //!< margin for auto-fit
+    StGLMenu*            myMenu = nullptr; //!< menu with items
+    StMarginsI           myFitMargins;     //!< margin for auto-fit
 
     StGLVertexBuffer     myBarVertBuf;   //!< vertices buffer
     StGLVec4             myBarColor;     //!< color of scroll bar
 
     std::shared_ptr<StPlayList> myList;  //!< handle to playlist
 
-    size_t               myFromId;       //!< id in playlist of first item displayed on screen
-    int                  myItemsNb;      //!< number of items displayed on screen
-    volatile bool        myToResetList;  //!< playlist has been reseted
-    volatile bool        myToUpdateList; //!< playlist has been changed
+    size_t               myFromId = 0;             //!< id in playlist of first item displayed on screen
+    int                  myItemsNb = 0;            //!< number of items displayed on screen
+    volatile bool        myToResetList = false;    //!< playlist has been reseted
+    volatile bool        myToUpdateList = false;   //!< playlist has been changed
+    volatile bool        myIsScrollActive = false; //!< activated item should be scrolled into view
+    bool                 myToFollowActive = true;  //!< flag to scroll the list to the activated item
 
-    bool       myIsLeftClick; //!< flag to perform dragging - some item has been clicked (but not yet unclicked)
-    StPointD_t myClickPntZo;  //!< remembered mouse click position
-    StTimer    myDragTimer;   //!< timer between dragging animation
-    int64_t    myDragDone;    //!< the number of dragged items (sign means direction)
-    double     myFlingAccel;  //!< (positive) fling acceleration
-    StPointD_t myFlingPntZo;  //!< remembered mouse unclick position
-    StTimer    myFlingTimer;  //!< timer for dragging inertia
-    double     myFlingYSpeed; //!< the dragging velocity for inertial scrolling
+    bool       myIsLeftClick = false; //!< flag to perform dragging - some item has been clicked (but not yet unclicked)
+    StPointD_t myClickPntZo;          //!< remembered mouse click position
+    StTimer    myDragTimer;           //!< timer between dragging animation
+    int64_t    myDragDone = 0;        //!< the number of dragged items (sign means direction)
+    double     myFlingAccel = 0.0;    //!< (positive) fling acceleration
+    StPointD_t myFlingPntZo;          //!< remembered mouse unclick position
+    StTimer    myFlingTimer;          //!< timer for dragging inertia
+    double     myFlingYSpeed = 0.0;   //!< the dragging velocity for inertial scrolling
 
 };
 

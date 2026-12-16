@@ -18,17 +18,9 @@
 StGLPlayList::StGLPlayList(StGLWidget* theParent,
                            const std::shared_ptr<StPlayList>& theList)
 : StGLWidget(theParent, -theParent->getRoot()->scale(32), 0),
-  myMenu(NULL),
   myBarColor(getRoot()->getColorForElement(StGLRootWidget::Color_ScrollBar)),
   myList(theList),
-  myFromId(0),
-  myItemsNb(0),
-  myToResetList(false),
-  myToUpdateList(false),
-  myIsLeftClick(false),
-  myDragDone(0),
-  myFlingAccel((double )myRoot->scale(200)),
-  myFlingYSpeed(0.0) {
+  myFlingAccel((double )myRoot->scale(200)) {
     myMenu = new StGLMenu(this, 0, 0, StGLMenu::MENU_VERTICAL_COMPACT);
 
     myMenu->setItemWidth(myRoot->scale(250));
@@ -37,6 +29,7 @@ StGLPlayList::StGLPlayList(StGLWidget* theParent,
     StGLWidget::signals.onMouseUnclick = stSlot(this, &StGLPlayList::doMouseUnclick);
     myList->signals.onPlaylistChange  += stSlot(this, &StGLPlayList::doResetList);
     myList->signals.onTitleChange     += stSlot(this, &StGLPlayList::doChangeItem);
+    myList->signals.onPositionChange  += stSlot(this, &StGLPlayList::doPositionChange);
 
     changeRectPx().right()  = getRectPx().left() + myMenu->getRectPx().width();
     changeRectPx().bottom() = getRectPx().top()  + myMenu->getRectPx().height();
@@ -46,6 +39,7 @@ StGLPlayList::~StGLPlayList() {
     myBarVertBuf.release(getContext());
     myList->signals.onPlaylistChange  -= stSlot(this, &StGLPlayList::doResetList);
     myList->signals.onTitleChange     -= stSlot(this, &StGLPlayList::doChangeItem);
+    myList->signals.onPositionChange  -= stSlot(this, &StGLPlayList::doPositionChange);
 }
 
 StGLMenuItem* StGLPlayList::addItem() {
@@ -56,6 +50,30 @@ StGLMenuItem* StGLPlayList::addItem() {
 void StGLPlayList::doItemClick(const size_t theItem) {
     if(myList->walkToPosition(myFromId + theItem)) {
         signals.onOpenItem();
+    }
+}
+
+void StGLPlayList::doPositionChange(const size_t ) {
+    if(myToFollowActive) {
+        myIsScrollActive = true;
+    }
+}
+
+void StGLPlayList::scrollToActive() {
+    const size_t aCount   = myList->getItemsCount();
+    const size_t aCurrent = myList->getCurrentId();
+    if(aCount == 0
+    || aCurrent >= aCount
+    || myItemsNb <= 0) {
+        return;
+    }
+
+    if(aCurrent < myFromId) {
+        // the active item is above the displayed range
+        myFromId = aCurrent;
+    } else if(aCurrent - myFromId >= size_t(myItemsNb)) {
+        // the active item is below the displayed range
+        myFromId = aCurrent - size_t(myItemsNb) + 1;
     }
 }
 
@@ -353,13 +371,24 @@ void StGLPlayList::stglDraw(unsigned int theView) {
         return;
     }
 
-    if((myToUpdateList || myToResetList)
+    if((myToUpdateList || myToResetList || myIsScrollActive)
     && theView != ST_DRAW_RIGHT) {
         if(myToResetList) {
             myFromId = 0;
         }
-        myToUpdateList = false;
-        myToResetList  = false;
+        if(myToFollowActive
+        && (myToResetList || myIsScrollActive)) {
+            if(myIsLeftClick
+            || myFlingTimer.isOn()) {
+                // do not interrupt scrolling performed by user interactively
+                myIsScrollActive = false;
+            } else {
+                scrollToActive();
+            }
+        }
+        myToUpdateList   = false;
+        myToResetList    = false;
+        myIsScrollActive = false;
         updateList();
     }
 

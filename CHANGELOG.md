@@ -12,6 +12,7 @@ sView yy.MM (in development)
           instead of `xdg-screensaver` that doesn't work on some systems.
 - Movie Player - added handling of right-first flag within frame sequence videos.
 - Image Viewer - Left/Right swap flag is now reset after saving JPS metadata.
+- Playlist widget now automatically scrolls to active item to make it visible.
 - Fixed misbehavior of double-click in some scenarios.
 - Android, Mediacodec is now could be used for decoding AV1 and yuv420p10 videos with GPU decoding option
   (yuv420p10 will be implicitly compressed into yuv420p in this case).
