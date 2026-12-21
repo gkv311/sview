@@ -22,6 +22,10 @@
     //
 #elif defined(ST_HAVE_WAYLAND)
     #include <wayland-client.h>
+    #if defined(ST_WINDOW_BOTH)
+        #include "StWinHandles.h"
+        #include <X11/extensions/Xrandr.h>
+    #endif
 #elif defined(__linux__)
     #include "StWinHandles.h"
     #include <X11/extensions/Xrandr.h>
@@ -389,7 +393,7 @@ void StSearchMonitors::findMonitorsWinAPI() {
 }
 #endif // WinAPI
 
-#if defined(__linux__) && !defined(__ANDROID__) && !defined(ST_HAVE_WAYLAND)
+#if defined(__linux__) && !defined(__ANDROID__) && (!defined(ST_HAVE_WAYLAND) || defined(ST_WINDOW_BOTH))
 bool StSearchMonitors::getXRootSize(int& theSizeX, int& theSizeY) {
     Display* aDisplay = XOpenDisplay(nullptr); // get first display on server from DISPLAY in env
     if (aDisplay == nullptr) {
@@ -739,6 +743,9 @@ namespace {
 #if !defined(__ANDROID__)
     static bool             THE_MON_IS_FIRST_CALL = true;
 #endif
+#if defined(ST_WINDOW_BOTH)
+    static StWinBackend     THE_MON_BACKEND_HINT = ST_WIN_BACKEND_AUTO;
+#endif
 
 }
 
@@ -749,6 +756,20 @@ void StSearchMonitors::initGlobal() {
     initFromConfig();
 #endif
 }
+
+#if defined(ST_WINDOW_BOTH)
+void StSearchMonitors::setBackendHint(const StWinBackend theBackend) {
+    StMutexAuto aLock(THE_MON_MUTEX);
+    if (THE_MON_BACKEND_HINT == theBackend) {
+        return;
+    }
+    THE_MON_BACKEND_HINT = theBackend;
+    THE_MONS_CACHED.initGlobal(); // re-enumerate displays to follow the new backend
+#if !defined(__ANDROID__)
+    THE_MON_IS_FIRST_CALL = false; // cache has been just re-enumerated - no need to repeat within init()
+#endif
+}
+#endif
 
 #if defined(__ANDROID__)
 void StSearchMonitors::setupGlobalDisplay(const StMonitor& theDisplay) {
@@ -876,7 +897,23 @@ void StSearchMonitors::initFromSystem() {
 #elif defined(__ANDROID__)
     findMonitorsBlind(1280, 720);
 #elif defined(ST_HAVE_WAYLAND)
+#if defined(ST_WINDOW_BOTH)
+    if (THE_MON_BACKEND_HINT == ST_WIN_BACKEND_WAYLAND) {
+        findMonitorsWayland();
+    } else {
+        findMonitorsXRandr(); // X11 is a default preference within both-backends build
+    }
+    if (myMonitors.empty()) {
+        // the preferred backend has no display server - fallback to the other one
+        if (THE_MON_BACKEND_HINT == ST_WIN_BACKEND_WAYLAND) {
+            findMonitorsXRandr();
+        } else {
+            findMonitorsWayland();
+        }
+    }
+#else
     findMonitorsWayland();
+#endif
     if (myMonitors.empty()) {
         findMonitorsBlind(800, 800);
     }

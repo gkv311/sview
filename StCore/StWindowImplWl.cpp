@@ -28,6 +28,7 @@
 
 #include <poll.h>
 #include <sys/mman.h>
+#include <sys/utsname.h>
 #include <unistd.h>
 
 #include <wayland-egl.h>
@@ -250,8 +251,19 @@ static void stWlCsdSetHover(StWindowImpl* theWin,
     if (theWin->myWlCsd.HoverBtn == theBtnZone) {
         return;
     }
+    const int anOldBtn = theWin->myWlCsd.HoverBtn;
     theWin->myWlCsd.HoverBtn = theBtnZone;
-    if (theWin->myMaster.isMapped
+    // only the window buttons have a visual hover state within the decorations;
+    // transitions between resize zones would commit a pixel-identical frame
+    // making it blink on some compositors
+    const bool isBtn  = (theBtnZone == ST_WL_CSD_MIN
+                      || theBtnZone == ST_WL_CSD_MAX
+                      || theBtnZone == ST_WL_CSD_CLOSE);
+    const bool wasBtn = (anOldBtn == ST_WL_CSD_MIN
+                      || anOldBtn == ST_WL_CSD_MAX
+                      || anOldBtn == ST_WL_CSD_CLOSE);
+    if ((isBtn || wasBtn)
+     && theWin->myMaster.isMapped
      && !theWin->attribs.IsFullScreen) {
         // skipped while fullscreen - the decorations collapse to 0 there,
         // while myRectNorm still holds the windowed size, so a redraw would commit
@@ -451,6 +463,13 @@ static const xdg_toplevel_listener THE_XDG_TOPLEVEL_LISTENER = {
             aNewMaximized = true;
         }
         aThis->myWlCsd.IsMaximized = aNewMaximized;
+        ST_DEBUG_LOG("WL: configure " + StString(theW) + "x" + StString(theH)
+                  + " fs=" + StString(aNewFullscreen ? 1 : 0)
+                  + " max=" + StString(aNewMaximized ? 1 : 0)
+                  + " act=" + StString(aThis->myWlCsd.IsActive ? 1 : 0)
+                  + " appFs=" + StString(aThis->attribs.IsFullScreen ? 1 : 0)
+                  + " unfsPending=" + StString(aThis->myWlUnfsPending ? 1 : 0)
+                  + " unfsRestore=" + StString(aThis->myWlUnfsRestore ? 1 : 0));
         if (aThis->myWlCsd.IsMaximized && !aWasMaximized
          && !aThis->attribs.IsFullScreen) {
             // entering maximized state - remember the windowed geometry for restoring,
@@ -483,7 +502,13 @@ static const xdg_toplevel_listener THE_XDG_TOPLEVEL_LISTENER = {
                        + StString(aThis->myMonitors[aThis->myWinOnMonitorId].getVRect().width()) + "x"
                        + StString(aThis->myMonitors[aThis->myWinOnMonitorId].getVRect().height()));
         }
-        if (theW != 0 && theH != 0 && !aThis->attribs.IsFullScreen) {
+        // fullscreen exit race: attribs.IsFullScreen is cleared before the compositor
+        // applies unset_fullscreen, so a configure racing the exit may still report
+        // the fullscreen size - keep the client-side myRectNorm (restore/activation
+        // configures on WSLg rdprail are 0x0 and cannot correct an adopted corruption)
+        if (theW != 0 && theH != 0
+         && !aThis->attribs.IsFullScreen
+         && !aThis->myWlUnfsPending) {
             int32_t aContentW = theW;
             int32_t aContentH = theH;
             if (aThis->myMaster.isCsdFrame) {
@@ -492,6 +517,8 @@ static const xdg_toplevel_listener THE_XDG_TOPLEVEL_LISTENER = {
                 aContentW -= 2 * StWindowImpl::THE_WL_CSD_BORDER;
                 aContentH -= StWindowImpl::THE_WL_CSD_TITLE_H + StWindowImpl::THE_WL_CSD_BORDER;
             }
+            ST_DEBUG_LOG("WL: adopt windowed configure size " + StString(theW) + "x" + StString(theH)
+                      + " as content " + StString(aContentW) + "x" + StString(aContentH));
             aThis->myRectNorm.right()  = aThis->myRectNorm.left() + aContentW;
             aThis->myRectNorm.bottom() = aThis->myRectNorm.top()  + aContentH;
             aThis->myIsUpdated = true;
@@ -646,6 +673,49 @@ static const wl_data_source_listener THE_WL_DATA_SOURCE_LISTENER = {
     .action             = [](void* , wl_data_source* , uint32_t ) {},
 };
 
+/**
+ * Workaround for WSLg GPU stack bug: destroying the last EGL display (on window recreation,
+ * e.g. runtime output switch) tears down the D3D12 adapter within WSLg GPU stack and unloads
+ * the shader compiler library; loading it back re-runs LLVM static initializers and aborts
+ * the process ("CommandLine Error: Option 'registered-more-than-once' registered more than once!").
+ * Hold an additional global Wayland connection with initialized EGL display for the entire
+ * process lifetime to prevent EGL from unloading/reloading the shader library.
+ */
+static void stWlHoldGlobalEglDisplay() {
+    static bool isAttempted = false; // attempt once per process
+    if (isAttempted) {
+        return;
+    }
+    isAttempted = true;
+
+    struct utsname anUname = {};
+    if (::uname(&anUname) != 0) {
+        return;
+    }
+    StString aRelease(anUname.release);
+    aRelease.toLowerCase();
+    if (!aRelease.isContains(stCString("microsoft"))) {
+        return; // not running under WSL
+    }
+
+    wl_display* aWlDisplay = wl_display_connect(nullptr);
+    if (aWlDisplay == nullptr) {
+        ST_ERROR_LOG("StWindowImpl(Wayland), WSLg: could not open auxiliary global Wayland connection");
+        return;
+    }
+    EGLDisplay anEglDisplay = eglGetDisplay(aWlDisplay);
+    if (anEglDisplay == EGL_NO_DISPLAY
+    || !eglInitialize(anEglDisplay, nullptr, nullptr)) {
+        wl_display_disconnect(aWlDisplay);
+        ST_ERROR_LOG("StWindowImpl(Wayland), WSLg: could not initialize auxiliary global EGL display");
+        return;
+    }
+    // intentionally never released to keep the GPU stack loaded
+    StLogger::GetDefault().write(StString() + "StWindowImpl(Wayland), WSLg: holding auxiliary global EGL display open"
+                               + " to work around shader library unloading/reloading crash on output switch",
+                                 StLogger::ST_WARNING);
+}
+
 // function create GUI window
 bool StWindowImpl::wlCreate() {
     handleFocusLost();
@@ -675,6 +745,8 @@ bool StWindowImpl::wlCreate() {
         myInitState = STWIN_ERROR_WL_GLRC_CREATE;
         return false;
     }
+
+    stWlHoldGlobalEglDisplay();
 
     // detect monitor under the requested window placement
     myWinOnMonitorId = myMonitors[myRectNorm.center()].getId();
@@ -1558,6 +1630,12 @@ void StWindowImpl::wlUpdateWindowPos() {
     if (myMaster.stWlDisplay.isNull() || myMaster.hWlEglWindow == nullptr) {
         return;
     }
+    ST_DEBUG_LOG("WL: updateWindowPos appFs=" + StString(attribs.IsFullScreen ? 1 : 0)
+              + " norm=" + StString(myRectNorm.width()) + "x" + StString(myRectNorm.height())
+              + " full=" + StString(myRectFull.width()) + "x" + StString(myRectFull.height())
+              + " tiled=" + StString(int(myTiledCfg))
+              + " unfsPending=" + StString(myWlUnfsPending ? 1 : 0)
+              + " unfsRestore=" + StString(myWlUnfsRestore ? 1 : 0));
 
     // detect when window moved to another monitor, so that the backing store scale
     // follows the scale of the output the surface is currently displayed on

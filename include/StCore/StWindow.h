@@ -78,6 +78,15 @@ enum StWinSplit {
 };
 
 /**
+ * Window system backend (Linux: Xlib / Wayland, both-backend build).
+ */
+enum StWinBackend {
+    ST_WIN_BACKEND_AUTO,    //!< pick up automatically
+    ST_WIN_BACKEND_X11,     //!< Xlib (GLX) backend
+    ST_WIN_BACKEND_WAYLAND, //!< Wayland (EGL) backend
+};
+
+/**
  * Window attributes.
  */
 enum StWinAttr {
@@ -95,6 +104,7 @@ enum StWinAttr {
     StWinAttr_SplitCfg,            //!< StWinSplit, split master window
     StWinAttr_ToAlignEven,         //!< boolean, align window position to even numbers, FALSE by default
     StWinAttr_ExclusiveFullScreen, //!< boolean, exclusive fullscreen mode, FALSE by default
+    StWinAttr_WindowBackend,       //!< StWinBackend, window system backend, should be set BEFORE window creation
 };
 
 typedef struct tagStSlaveWindowCfg {
@@ -384,6 +394,11 @@ class StWindow {
      * Active Device id.
      */
     ST_CPPEXPORT virtual const char* getDeviceId() const;
+
+    /**
+     * Return window system backend name (e.g. "X11", "Wayland"), empty string if not applicable.
+     */
+    ST_CPPEXPORT StString getBackendName() const;
 
     /**
      * This methods returns device lost state.

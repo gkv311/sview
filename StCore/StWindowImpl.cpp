@@ -46,25 +46,6 @@ StAtomic<int32_t> StWindowImpl::myFullScreenWinNb(0);
 #if defined(__linux__) && !defined(__ANDROID__)
 
 #if defined(ST_WINDOW_BOTH)
-StString StWindowImpl::getBackendName() const {
-    switch (myBackend) {
-        case ST_WIN_BACKEND_X11:     return StString("X11");
-        case ST_WIN_BACKEND_WAYLAND: return StString("Wayland");
-        default: break;
-    }
-    return StString();
-}
-
-//! Parse ST_WINDOW_BACKEND environment variable ('x11', 'wayland' or 'wl'). Xlib by default.
-static StWinBackend stWindowBackendFromEnv() {
-    const StString anEnv = StProcess::getEnv("ST_WINDOW_BACKEND");
-    if (anEnv.isEqualsIgnoreCase(StString("wayland"))
-     || anEnv.isEqualsIgnoreCase(StString("wl"))) {
-        return ST_WIN_BACKEND_WAYLAND;
-    }
-    return ST_WIN_BACKEND_X11; // Xlib is the default (Wayland backend is not yet feature-complete)
-}
-
 //! Switch to another window system backend on the same window instance.
 bool StWindowImpl::switchBackend(const StString& theBackend) {
     StWinBackend aNewBackend = ST_WIN_BACKEND_AUTO;
@@ -94,9 +75,10 @@ bool StWindowImpl::switchBackend(const StString& theBackend) {
 bool StWindowImpl::create() {
 #if defined(ST_WINDOW_BOTH)
     if (myBackend == ST_WIN_BACKEND_AUTO) {
-        myBackend = stWindowBackendFromEnv();
-        ST_DEBUG_LOG("StWindow, window system backend: " + getBackendName());
+        myBackend = ST_WIN_BACKEND_X11; // backend was not explicitly set by the application
     }
+    StSearchMonitors::setBackendHint(myBackend);
+    myMonitors.init(); // refresh monitors enumerated for the selected backend
     if (myBackend == ST_WIN_BACKEND_WAYLAND) {
         return wlCreate();
     }
@@ -206,6 +188,23 @@ bool StWindowImpl::fromClipboard(StString& theText) {
 }
 
 #endif // __linux__
+
+StString StWindowImpl::getBackendName() const {
+#if defined(ST_WINDOW_BOTH)
+    switch (myBackend) {
+        case ST_WIN_BACKEND_X11:     return StString("X11");
+        case ST_WIN_BACKEND_WAYLAND: return StString("Wayland");
+        default: break;
+    }
+    return StString();
+#elif defined(ST_HAVE_WAYLAND)
+    return StString("Wayland");
+#elif defined(__linux__)
+    return StString("X11");
+#else
+    return StString();
+#endif
+}
 
 StWindowImpl::StWindowImpl(const std::shared_ptr<StResourceManager>& theResMgr,
                            const StNativeWin_t theParentWindow)
@@ -588,6 +587,11 @@ void StWindowImpl::getAttributes(StWinAttr* theAttributes) const {
             case StWinAttr_ExclusiveFullScreen:
                 anIter[1] = (StWinAttr)attribs.IsExclusiveFullScr;
                 break;
+            case StWinAttr_WindowBackend:
+#if defined(ST_WINDOW_BOTH)
+                anIter[1] = (StWinAttr )myBackend;
+#endif
+                break;
             default:
                 ST_DEBUG_LOG("UNKNOWN window attribute #" + anIter[0] + " requested");
                 break;
@@ -704,6 +708,11 @@ void StWindowImpl::setAttributes(const StWinAttr* theAttributes) {
                 break;
             case StWinAttr_ExclusiveFullScreen:
                 attribs.IsExclusiveFullScr = (anIter[1] == 1);
+                break;
+            case StWinAttr_WindowBackend:
+#if defined(ST_WINDOW_BOTH)
+                myBackend = (StWinBackend )anIter[1];
+#endif
                 break;
             default:
                 ST_DEBUG_LOG("UNKNOWN window attribute #" + anIter[0] + " requested");

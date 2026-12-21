@@ -948,6 +948,10 @@ void StMoviePlayerGUI::doAboutProgram(const size_t ) {
 
     StDictionary anInfo;
     anInfo.add(StDictEntry("CPU cores", StString(StThread::countLogicalProcessors()) + StString(" logical processor(s)")));
+    const StString aBackendName = myWindow->getBackendName();
+    if (!aBackendName.isEmpty()) {
+        anInfo.add(StDictEntry("Window backend", aBackendName));
+    }
     getContext().stglFullInfo(anInfo);
     anInfo.add(StDictEntry("Display Scale", StString(myWindow->getMonitors()[myWindow->getPlacement().center()].getScale()) + "x"));
 

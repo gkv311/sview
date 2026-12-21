@@ -109,6 +109,10 @@ const char* StWindow::getDeviceId() const {
     return "NONE";
 }
 
+StString StWindow::getBackendName() const {
+    return myWin->getBackendName();
+}
+
 StString StWindow::getRendererAbout() const {
     return "StWindow";
 }

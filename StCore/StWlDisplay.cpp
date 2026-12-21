@@ -17,7 +17,6 @@
 #include <cstring>
 #include <poll.h>
 #include <sys/mman.h>
-#include <sys/utsname.h>
 #include <unistd.h>
 
 #include <wayland-client.h>
@@ -137,33 +136,11 @@ bool StWlDisplay::open() {
         ST_ERROR_LOG("Wayland: " + StString(aBuffer));
     });
 
-    /// TODO move workaround to another place
-    // Workaround for WSLg GPU stack bug - opening->closing->opening EGL context triggers loading/unloading/loading
-    // of shader library with uninitialized variables at second load, leading to program termination.
-    // Detect WSL (Windows Subsystem for Linux, including WSLg) environment.
-    /*const auto stWlIsUnderWslg = []() -> bool {
-        struct utsname anUname = {};
-        if (::uname(&anUname) != 0) { return false; }
-        StString aRelease(anUname.release);
-        aRelease.toLowerCase();
-        return aRelease.isEquals(stCString("microsoft"));
-    };
-    static const bool isUnderWslg = stWlIsUnderWslg();
-    if (isUnderWslg) {
-        static wl_display* theWlProcessConnection = wl_display_connect(nullptr);
-        if (theWlProcessConnection == nullptr) {
-            ST_ERROR_LOG("StWlDisplay, could not connect to Wayland server");
-            return false;
-        }
-        // the connection is never disconnected
-        myWlDisplay.reset(theWlProcessConnection, [](wl_display* ) {});
-    } else*/ {
-        myWlDisplay.reset(wl_display_connect(nullptr),
-                          [](wl_display* theDisp) { theDisp != nullptr ? wl_display_disconnect(theDisp) : (void)theDisp; });
-        if (myWlDisplay == nullptr) {
-            ST_ERROR_LOG("StWlDisplay, could not connect to Wayland server");
-            return false;
-        }
+    myWlDisplay.reset(wl_display_connect(nullptr),
+                      [](wl_display* theDisp) { theDisp != nullptr ? wl_display_disconnect(theDisp) : (void)theDisp; });
+    if (myWlDisplay == nullptr) {
+        ST_ERROR_LOG("StWlDisplay, could not connect to Wayland server");
+        return false;
     }
 
     static const wl_registry_listener aWlListener = {
@@ -376,6 +353,16 @@ void StWlDisplay::setCursor(wl_pointer* thePointer,
         }
         myCursor.WlImage = aCursor->images[0];
         wl_surface_attach(myCursor.WlSurface.get(), wl_cursor_image_get_buffer(myCursor.WlImage), 0, 0);
+        // a commit without damage leaves the previous buffer content unchanged,
+        // so the compositor would keep displaying the old cursor image
+        if (wl_surface_get_version(myCursor.WlSurface.get()) >= WL_SURFACE_DAMAGE_BUFFER_SINCE_VERSION) {
+            wl_surface_damage_buffer(myCursor.WlSurface.get(), 0, 0,
+                                     myCursor.WlImage->width, myCursor.WlImage->height);
+        } else {
+            wl_surface_damage(myCursor.WlSurface.get(), 0, 0,
+                              myCursor.WlImage->width / myCursor.SurfScale,
+                              myCursor.WlImage->height / myCursor.SurfScale);
+        }
         wl_surface_commit(myCursor.WlSurface.get());
         myCursor.Name = aName;
     }

@@ -65,18 +65,6 @@ enum StWlCsdZone {
 };
 #endif
 
-#if defined(ST_WINDOW_BOTH)
-/**
- * Window system backend of the StWindowImpl instance
- * (runtime selected within a build supporting both Xlib and Wayland).
- */
-enum StWinBackend {
-    ST_WIN_BACKEND_AUTO,    //!< pick up automatically (Xlib by default)
-    ST_WIN_BACKEND_X11,     //!< Xlib (GLX) backend
-    ST_WIN_BACKEND_WAYLAND, //!< Wayland (EGL) backend
-};
-#endif
-
 class StDBusSession;
 class StGLContext;
 class StThread;
@@ -112,8 +100,8 @@ class StWindowImpl {
     ST_LOCAL StPointD_t getMousePos();
     ST_LOCAL bool isPreciseCursor() const { return myIsPreciseCursor; }
     ST_LOCAL bool create();
-#if defined(ST_WINDOW_BOTH)
     ST_LOCAL StString getBackendName() const;
+#if defined(ST_WINDOW_BOTH)
     ST_LOCAL bool     switchBackend(const StString& theBackend);
 #endif
     ST_LOCAL void stglSwap(const int& theWinId);
