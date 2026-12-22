@@ -269,9 +269,15 @@ if (ANDROID)
   list (APPEND JAVAC_INPUT  ${AAPT_RESOURCES_OUTPUT})
   list (APPEND JAVAC_OUTPUT ${JAVAC_OUTPUT_DIR}/com/sview/R.class)
 
-  #set (CMAKE_JAVA_COMPILE_FLAGS "-source" "1.7" "-target" "1.7")
+  # javac has dropped support for '-source/-target 7' since JDK 20;
+  # '--release' is available since JDK 9 and sets the platform classes automatically
+  if (Java_VERSION VERSION_GREATER_EQUAL "9")
+    set (JAVAC_FLAGS "--release" "8")
+  else()
+    set (JAVAC_FLAGS "-source" "1.8" "-target" "1.8")
+  endif()
   add_custom_command (OUTPUT ${JAVAC_OUTPUT} DEPENDS ${JAVAC_INPUT} VERBATIM
-    COMMAND ${Java_JAVAC_EXECUTABLE} -source 1.7 -target 1.7 -d ${JAVAC_OUTPUT_DIR} -classpath ${ANDROID_PLATFORM} -sourcepath ${CMAKE_CURRENT_SOURCE_DIR}/src:${AAPT_RESOURCES_OUTPUT_DIR} ${JAVAC_INPUT}
+    COMMAND ${Java_JAVAC_EXECUTABLE} ${JAVAC_FLAGS} -d ${JAVAC_OUTPUT_DIR} -classpath ${ANDROID_PLATFORM} -sourcepath ${CMAKE_CURRENT_SOURCE_DIR}/src:${AAPT_RESOURCES_OUTPUT_DIR} ${JAVAC_INPUT}
     COMMENT "Calling Java compiler ${Java_JAVAC_EXECUTABLE}...")
   add_custom_target (javac ALL DEPENDS ${JAVAC_OUTPUT})
 
