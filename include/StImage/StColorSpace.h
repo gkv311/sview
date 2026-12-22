@@ -1,0 +1,348 @@
+/**
+ * StImage, small C++ image library.
+ * Copyright © 2026 Kirill Gavrilov <kirill@sview.ru>
+ *
+ * This code is licensed under MIT license (see docs/license-mit.txt for details).
+ */
+
+#ifndef __StColorSpace_h_
+#define __StColorSpace_h_
+
+#include <StImage/StImage.h>
+#include <StTemplates/StVec3.h>
+
+#include <cmath>
+
+/**
+ * ITU-R luma weights defining a YUV <-> RGB conversion matrix.
+ */
+struct StYuvColorCoeffs {
+
+    double kr = 0.0; //!< luma weight of the red channel
+    double kb = 0.0; //!< luma weight of the blue channel
+
+    StYuvColorCoeffs(double theKr, double theKb)
+    : kr(theKr), kb(theKb) {}
+
+    /**
+     * Luma weight of the green channel (the remainder of the unit sum).
+     */
+    double kg() const {
+        return 1.0 - kr - kb;
+    }
+
+};
+
+/**
+ * YUV <-> RGB chroma gains; the RGB channels are computed as
+ * R = luma + rGainV * V, G = luma + gGainU * U + gGainV * V, B = luma + bGainU * U.
+ */
+struct StYuvChromaGains {
+
+    double rGainV = 0.0; //!< gain of V (Cr) within the red channel
+    double gGainU = 0.0; //!< gain of U (Cb) within the green channel
+    double gGainV = 0.0; //!< gain of V (Cr) within the green channel
+    double bGainU = 0.0; //!< gain of U (Cb) within the blue channel
+
+};
+
+/**
+ * Color space constants - the single source of truth for both CPU (this header)
+ * and GLSL (StGLImageProgram) color conversion paths - along with the CPU
+ * reference implementation of conversion chains used by the parity tests
+ * (StTestColor). The math is described in docs/color_conversion.md.
+ */
+class StColorSpace {
+
+        public: //! @name YUV <-> RGB matrix
+
+    /**
+     * Luma weights of the ITU-R matrix; unspecified matrix is interpreted as BT.601 (legacy behavior).
+     */
+    ST_LOCAL static StYuvColorCoeffs getYuvCoeffs(StImage::ImgColorMatrix theMatrix) {
+        switch (theMatrix) {
+            case StImage::ImgMatrix_Bt709:     return StYuvColorCoeffs(0.2126, 0.0722);
+            case StImage::ImgMatrix_Bt2020Ncl: return StYuvColorCoeffs(0.2627, 0.0593);
+            case StImage::ImgMatrix_Unknown:
+            case StImage::ImgMatrix_Bt601:
+            default:                           return StYuvColorCoeffs(0.299, 0.114);
+        }
+    }
+
+    /**
+     * Chroma gains derived from the luma weights; the limited range absorbs
+     * the chroma expansion factor 255/224 (luma expansion is applied separately).
+     */
+    ST_LOCAL static StYuvChromaGains getChromaGains(const StYuvColorCoeffs& theCoeffs,
+                                                    bool                    theLimitedRange) {
+        const double aKg = theCoeffs.kg();
+        const double aScale = theLimitedRange ? 255.0 / 224.0 : 1.0;
+        StYuvChromaGains aGains;
+        aGains.rGainV =  2.0 * (1.0 - theCoeffs.kr) * aScale;
+        aGains.gGainU = -2.0 * theCoeffs.kb * (1.0 - theCoeffs.kb) / aKg * aScale;
+        aGains.gGainV = -2.0 * theCoeffs.kr * (1.0 - theCoeffs.kr) / aKg * aScale;
+        aGains.bGainU =  2.0 * (1.0 - theCoeffs.kb) * aScale;
+        return aGains;
+    }
+
+    /**
+     * Assemble the YUV -> RGB 3x3 matrix - the rows are to be multiplied
+     * by the vector (luma, U, V) of range-expanded values.
+     */
+    ST_LOCAL static void getYuvToRgbMatrix(const StYuvColorCoeffs& theCoeffs,
+                                           bool                    theLimitedRange,
+                                           StVec3<double>&         theRowR,
+                                           StVec3<double>&         theRowG,
+                                           StVec3<double>&         theRowB) {
+        const StYuvChromaGains aGains = getChromaGains(theCoeffs, theLimitedRange);
+        theRowR = StVec3<double>(1.0, 0.0,          aGains.rGainV);
+        theRowG = StVec3<double>(1.0, aGains.gGainU, aGains.gGainV);
+        theRowB = StVec3<double>(1.0, aGains.bGainU, 0.0);
+    }
+
+        public: //! @name signal range
+
+    /**
+     * True if the scale stores luma/chroma in reduced (MPEG/TV) range.
+     */
+    ST_LOCAL static bool isLimitedRange(StImage::ImgColorScale theScale) {
+        switch (theScale) {
+            case StImage::ImgScale_Mpeg:
+            case StImage::ImgScale_Mpeg9:
+            case StImage::ImgScale_Mpeg10:
+            case StImage::ImgScale_NvMpeg:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * Factor re-scaling a stored [0;1] sample into the 8-bit-like [0;1] domain
+     * (TheRangeBits within GLSL): 9- and 10-bit samples are packed into 16-bit words.
+     */
+    ST_LOCAL static double getRangeBits(StImage::ImgColorScale theScale) {
+        switch (theScale) {
+            case StImage::ImgScale_Mpeg9:
+            case StImage::ImgScale_Jpeg9:
+                return 65535.0 / 511.0;
+            case StImage::ImgScale_Mpeg10:
+            case StImage::ImgScale_Jpeg10:
+                return 65535.0 / 1023.0;
+            default:
+                return 1.0;
+        }
+    }
+
+    /**
+     * Luma scale of the limited range (255/219 = 1.1644); the full range uses 1.0.
+     */
+    ST_LOCAL static double getLumaScale(bool theLimitedRange) {
+        return theLimitedRange ? 255.0 / 219.0 : 1.0;
+    }
+
+    /**
+     * Luma offset of the limited range (code 16 of 255 = black); the full range uses 0.0.
+     */
+    ST_LOCAL static double getLumaOffset(bool theLimitedRange) {
+        return theLimitedRange ? 16.0 / 255.0 : 0.0;
+    }
+
+    /**
+     * Neutral chroma value within the re-scaled domain.
+     */
+    ST_LOCAL static double getChromaCenter() {
+        return 0.5;
+    }
+
+        public: //! @name transfer function constants
+
+    // SMPTE ST 2084 (PQ) inverse EOTF constants (exact rational values)
+    ST_LOCAL static double pqM1() { return 2610.0 / 16384.0; }       //!< 0.1593017578125
+    ST_LOCAL static double pqM2() { return 2523.0 / 4096.0 * 128.0; } //!< 78.84375
+    ST_LOCAL static double pqC1() { return 3424.0 / 4096.0; }        //!< 0.8359375
+    ST_LOCAL static double pqC2() { return 2413.0 / 4096.0 * 32.0; } //!< 18.8515625
+    ST_LOCAL static double pqC3() { return 2392.0 / 4096.0 * 32.0; } //!< 18.6875
+
+    // ARIB STD-B67 (HLG) inverse OETF constants; b and c are derived from a
+    ST_LOCAL static double hlgA() { return 0.17883277; }               //!< constant a
+    ST_LOCAL static double hlgB() { return 1.0 - 4.0 * hlgA(); }       //!< b = 1 - 4a = 0.28466892
+    ST_LOCAL static double hlgC() { return 0.5 - hlgA() * std::log(1.0 - hlgB()); } //!< c = 0.5 - a*ln(1-b) = 0.55991073
+
+    /**
+     * System gamma of the HLG reference OOTF.
+     */
+    ST_LOCAL static double hlgOotfGamma() { return 1.2; }
+
+    /**
+     * Nominal peak luminance (cd/m2) of the HDR mastering normalization (1.0 linear = this level).
+     */
+    ST_LOCAL static double hdrReferencePeak() { return 10000.0; }
+
+    /**
+     * Nominal peak luminance (cd/m2) of the HLG reference display.
+     */
+    ST_LOCAL static double hlgReferencePeak() { return 1000.0; }
+
+    /**
+     * Luminance (cd/m2) of the SDR display white used for tone mapping.
+     */
+    ST_LOCAL static double sdrWhiteLevel() { return 100.0; }
+
+    /**
+     * Fallback peak luminance (cd/m2) when the display peak is unknown.
+     */
+    ST_LOCAL static double hdrDefaultPeak() { return 1000.0; }
+
+        public: //! @name CPU reference of the GLSL conversion chains
+
+    /**
+     * Convert the stored YUV samples (normalized [0;1] as stored in textures)
+     * into the display-encoded RGB signal.
+     * CPU reference of the SDR YUV -> RGB GLSL workflows.
+     */
+    ST_LOCAL static StVec3<double> yuvSignalToRgb(const StVec3<double>&    theYuv,
+                                                  const StYuvColorCoeffs& theCoeffs,
+                                                  StImage::ImgColorScale  theScale) {
+        const bool   isLimited  = isLimitedRange(theScale);
+        const double aRangeBits = getRangeBits(theScale);
+        StVec3<double> aRowR, aRowG, aRowB;
+        getYuvToRgbMatrix(theCoeffs, isLimited, aRowR, aRowG, aRowB);
+        const double aY = (theYuv.r() * aRangeBits - getLumaOffset(isLimited)) * getLumaScale(isLimited);
+        const double aU = theYuv.g() * aRangeBits - getChromaCenter();
+        const double aV = theYuv.b() * aRangeBits - getChromaCenter();
+        const StVec3<double> aYuvExpanded(aY, aU, aV);
+        return StVec3<double>(aRowR.dot(aYuvExpanded),
+                              aRowG.dot(aYuvExpanded),
+                              aRowB.dot(aYuvExpanded));
+    }
+
+    /**
+     * SMPTE ST 2084 (PQ) inverse EOTF for a single channel.
+     */
+    ST_LOCAL static double pqChannelToLinear(double theSignal) {
+        const double aYm1 = std::pow(theSignal, 1.0 / pqM2());
+        return std::pow(std::max((aYm1 - pqC1()) / (pqC2() - pqC3() * aYm1), 0.0), 1.0 / pqM1());
+    }
+
+    /**
+     * SMPTE ST 2084 (PQ) inverse EOTF: signal [0;1] -> linear light normalized
+     * so that 1.0 corresponds to 10000 cd/m2.
+     * CPU reference of the PQ decode GLSL part.
+     */
+    ST_LOCAL static StVec3<double> pqSignalToLinear(const StVec3<double>& theSignal) {
+        return StVec3<double>(pqChannelToLinear(theSignal.r()),
+                              pqChannelToLinear(theSignal.g()),
+                              pqChannelToLinear(theSignal.b()));
+    }
+
+    /**
+     * ARIB STD-B67 (HLG) inverse OETF for a single channel (scene linear).
+     */
+    ST_LOCAL static double hlgChannelToScene(double theSignal) {
+        if (theSignal <= 0.5) {
+            return theSignal * theSignal / 3.0;
+        }
+        return (std::exp((theSignal - hlgC()) / hlgA()) + hlgB()) / 12.0;
+    }
+
+    /**
+     * HLG inverse OETF + OOTF: signal [0;1] -> linear light normalized
+     * so that 1.0 corresponds to 10000 cd/m2 (the HLG reference display peak
+     * 1000 cd/m2 maps to 0.1).
+     * CPU reference of the HLG decode GLSL part.
+     */
+    ST_LOCAL static StVec3<double> hlgSignalToLinear(const StVec3<double>& theSignal) {
+        const StVec3<double> aScene(hlgChannelToScene(theSignal.r()),
+                                    hlgChannelToScene(theSignal.g()),
+                                    hlgChannelToScene(theSignal.b()));
+        const StYuvColorCoeffs aCoeffs = getYuvCoeffs(StImage::ImgMatrix_Bt2020Ncl);
+        const double aYs = std::max(aScene.r() * aCoeffs.kr
+                                  + aScene.g() * aCoeffs.kg()
+                                  + aScene.b() * aCoeffs.kb, 0.0);
+        const double aGamma = hlgOotfGamma();
+        return StVec3<double>(std::pow(aScene.r(), aGamma),
+                              std::pow(aScene.g(), aGamma),
+                              std::pow(aScene.b(), aGamma))
+               * std::pow(aYs, aGamma - 1.0)
+               * (hlgReferencePeak() / hdrReferencePeak());
+    }
+
+    /**
+     * Extended Reinhard tone mapping channel of linear light into SDR [0;1];
+     * theColor is expressed in units of SDR white (100 cd/m2),
+     * theWhite is the display peak in the same units.
+     */
+    ST_LOCAL static double toneMapChannel(double theColor,
+                                          double theWhite) {
+        const double aWhite2 = theWhite * theWhite;
+        return std::min(std::max(theColor * (theColor + aWhite2) / ((theColor + 1.0) * aWhite2), 0.0), 1.0);
+    }
+
+    /**
+     * Extended Reinhard tone mapping of linear light (1.0 = 10000 cd/m2) into SDR [0;1].
+     * @param theMaxLuminance display peak luminance in cd/m2 (non-positive = fallback 1000.0)
+     */
+    ST_LOCAL static StVec3<double> toneMapToSdr(const StVec3<double>& theLinear,
+                                                double                theMaxLuminance) {
+        const double aPeak  = theMaxLuminance > 0.0 ? theMaxLuminance : hdrDefaultPeak();
+        const double aWhite = std::max(aPeak / sdrWhiteLevel(), 1.0);
+        const StVec3<double> aColor = theLinear * sdrWhiteLevel();
+        return StVec3<double>(toneMapChannel(aColor.r(), aWhite),
+                              toneMapChannel(aColor.g(), aWhite),
+                              toneMapChannel(aColor.b(), aWhite));
+    }
+
+    /**
+     * BT.2020 -> BT.709 conversion of linear light (D65 white preserving).
+     * CPU reference of the gamut mapping GLSL part.
+     */
+    ST_LOCAL static StVec3<double> gamut2020To709(const StVec3<double>& theColor) {
+        return StVec3<double>( 1.6605 * theColor.r() - 0.5876 * theColor.g() - 0.0728 * theColor.b(),
+                              -0.1246 * theColor.r() + 1.1329 * theColor.g() - 0.0083 * theColor.b(),
+                              -0.0182 * theColor.r() - 0.1006 * theColor.g() + 1.1187 * theColor.b());
+    }
+
+    /**
+     * Clamp the vector components into [0;1].
+     */
+    ST_LOCAL static StVec3<double> compClamp01(const StVec3<double>& theVec) {
+        return StVec3<double>(std::min(std::max(theVec.r(), 0.0), 1.0),
+                              std::min(std::max(theVec.g(), 0.0), 1.0),
+                              std::min(std::max(theVec.b(), 0.0), 1.0));
+    }
+
+    /**
+     * Raise the vector components to the power.
+     */
+    ST_LOCAL static StVec3<double> compPow(const StVec3<double>& theVec,
+                                           double                theExp) {
+        return StVec3<double>(std::pow(theVec.r(), theExp),
+                              std::pow(theVec.g(), theExp),
+                              std::pow(theVec.b(), theExp));
+    }
+
+    /**
+     * HDR10 (PQ) / HLG chain: stored YUV -> BT.2020 RGB -> transfer decode ->
+     * tone mapping -> BT.2020->BT.709 gamut -> gamma 2.2 encode.
+     * CPU reference of the HDR GLSL workflows (the dither noise is not applied).
+     */
+    ST_LOCAL static StVec3<double> yuvSignalToRgbHdr(const StVec3<double>&       theYuv,
+                                                     const StYuvColorCoeffs&    theCoeffs,
+                                                     StImage::ImgColorScale     theScale,
+                                                     StImage::ImgColorTransfer  theTransfer,
+                                                     double                     theMaxLuminance) {
+        const StVec3<double> aSignal = compClamp01(yuvSignalToRgb(theYuv, theCoeffs, theScale));
+        StVec3<double> aLinear;
+        switch (theTransfer) {
+            case StImage::ImgTrc_Pq:  aLinear = pqSignalToLinear(aSignal);  break;
+            case StImage::ImgTrc_Hlg: aLinear = hlgSignalToLinear(aSignal); break;
+            default:                  return aSignal; // SDR signal passes as is
+        }
+        const StVec3<double> aMapped = compClamp01(gamut2020To709(toneMapToSdr(aLinear, theMaxLuminance)));
+        return compPow(aMapped, 1.0 / 2.2);
+    }
+
+};
+
+#endif //__StColorSpace_h_

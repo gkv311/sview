@@ -63,28 +63,27 @@ class StGLImageProgram : public StGLProgramMatrix<1, 6, StGLMeshProgram> {
 
     /**
      * Color conversion options in GLSL Fragment Shader.
+     * The YUV conversion matrix, signal range and bit depth are passed
+     * via uniforms (uYuvMatrix, uYuvParams) rather than baked per variant.
      */
     enum FragToRgb {
         FragToRgb_FromRgb = 0,
         FragToRgb_FromRgba,
         FragToRgb_FromGray,
         FragToRgb_FromXyz,
-        FragToRgb_FromYuvFull,
-        FragToRgb_FromYuvaFull,
-        FragToRgb_FromYuvMpeg,
-        FragToRgb_FromYuvaMpeg,
-        FragToRgb_FromYuv9Full,
-        FragToRgb_FromYuva9Full,
-        FragToRgb_FromYuv9Mpeg,
-        FragToRgb_FromYuva9Mpeg,
-        FragToRgb_FromYuv10Full,
-        FragToRgb_FromYuva10Full,
-        FragToRgb_FromYuv10Mpeg,
-        FragToRgb_FromYuva10Mpeg,
-        FragToRgb_FromYuvNvFull,
-        FragToRgb_FromYuvNvMpeg,
+        // planar YUV sampling
+        FragToRgb_FromYuv,       //!< SDR transfer
+        FragToRgb_FromYuvPq,     //!< HDR10 (PQ) transfer + tone mapping
+        FragToRgb_FromYuvHlg,    //!< HLG transfer + tone mapping
+        // planar YUV sampling + alpha plane
+        FragToRgb_FromYuva,      //!< SDR transfer
+        FragToRgb_FromYuvaPq,    //!< PQ transfer (not registered yet)
+        FragToRgb_FromYuvaHlg,   //!< HLG transfer (not registered yet)
+        // semi-planar (NV12-like) sampling
+        FragToRgb_FromYuvNv,     //!< SDR transfer
+        FragToRgb_FromYuvNvPq,   //!< PQ transfer (not registered yet)
+        FragToRgb_FromYuvNvHlg,  //!< HLG transfer (not registered yet)
         FragToRgb_CUBEMAP,
-        //FragToRgb_NB = FragToRgb_CUBEMAP * 2
     };
 
     /**
@@ -135,6 +134,25 @@ class StGLImageProgram : public StGLProgramMatrix<1, 6, StGLMeshProgram> {
     ST_CPPEXPORT void setCubeTextureFlipZ(StGLContext&    theCtx,
                                           bool theToFlip);
 
+    /**
+     * Set maximal luminance of HDR content in cd/m2 (nits) for tone mapping.
+     * Ignored if the active fragment shader has no uHdrMaxLum uniform.
+     */
+    ST_CPPEXPORT void setHdrMaxLuminance(StGLContext& theCtx,
+                                         GLfloat theMaxLuminance);
+
+    /**
+     * Set YUV->RGB conversion coefficients as uniforms:
+     * - uYuvMatrix: 3x3 conversion matrix rows;
+     * - uYuvParams: (x) range bit scale, (y) luma scale, (z) luma offset, (w) chroma center.
+     * Ignored if the active fragment shader has no such uniforms.
+     */
+    ST_CPPEXPORT void setYuvColorParams(StGLContext&    theCtx,
+                                        const StGLVec3& theRowR,
+                                        const StGLVec3& theRowG,
+                                        const StGLVec3& theRowB,
+                                        const StGLVec4& theParams);
+
     ST_LOCAL void setColorScale(const StGLVec3& theScale) {
         myColorScale = theScale;
     }
@@ -150,7 +168,9 @@ class StGLImageProgram : public StGLProgramMatrix<1, 6, StGLMeshProgram> {
                            const StImage::ImgColorModel theColorModel,
                            const StImage::ImgColorScale theColorScale,
                            const FragGetColor           theFilter,
-                           const FragTexEAC theTexCoord = FragTexEAC_Off);
+                           const FragTexEAC theTexCoord = FragTexEAC_Off,
+                           const StImage::ImgColorMatrix theColorMatrix = StImage::ImgMatrix_Unknown,
+                           const StImage::ImgColorTransfer theColorTransfer = StImage::ImgTrc_Unknown);
 
         public: //!< Properties
 
@@ -188,6 +208,9 @@ class StGLImageProgram : public StGLProgramMatrix<1, 6, StGLMeshProgram> {
     StGLVarLocation uniTexCubeFlipZLoc;
     StGLVarLocation uniColorProcessingLoc;
     StGLVarLocation uniGammaLoc;
+    StGLVarLocation uniHdrMaxLumLoc;
+    StGLVarLocation uniYuvMatrixLoc;
+    StGLVarLocation uniYuvParamsLoc;
 
     StGLVec3        myColorScale; //!< scale filter for de-anaglyph processing
     bool            myIsRegistered;

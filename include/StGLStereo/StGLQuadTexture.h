@@ -107,6 +107,30 @@ class StGLFrameTextures : public StGLResource {
         myImgScale = theColorScale;
     }
 
+    ST_LOCAL StImage::ImgColorMatrix getColorMatrix() const {
+        return myImgMatrix;
+    }
+
+    ST_LOCAL void setColorMatrix(const StImage::ImgColorMatrix theColorMatrix) {
+        myImgMatrix = theColorMatrix;
+    }
+
+    ST_LOCAL StImage::ImgColorTransfer getColorTransfer() const {
+        return myImgTransfer;
+    }
+
+    ST_LOCAL void setColorTransfer(const StImage::ImgColorTransfer theColorTransfer) {
+        myImgTransfer = theColorTransfer;
+    }
+
+    ST_LOCAL GLfloat getPeakLuminance() const {
+        return myPeakLum;
+    }
+
+    ST_LOCAL void setPeakLuminance(const GLfloat thePeakLum) {
+        myPeakLum = thePeakLum;
+    }
+
     /**
      * @return true if main data is valid.
      */
@@ -193,6 +217,9 @@ class StGLFrameTextures : public StGLResource {
     StGLFrameTexture       myTextures[4]; //!< texture planes
     StImage::ImgColorModel myImgCM    = StImage::ImgColor_RGB;  //!< color model
     StImage::ImgColorScale myImgScale = StImage::ImgScale_Full; //!< color scale
+    StImage::ImgColorMatrix   myImgMatrix   = StImage::ImgMatrix_Unknown; //!< YUV->RGB conversion matrix
+    StImage::ImgColorTransfer myImgTransfer = StImage::ImgTrc_Unknown;    //!< color transfer function
+    GLfloat                   myPeakLum     = 0.0f; //!< maximal content luminance in cd/m2 (nits), or 0 if unknown
 
 };
 

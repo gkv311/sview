@@ -331,12 +331,21 @@ void StGLTextureData::copyProps(const StImage& theDataL,
     myDataPair.setColorModel(theDataL.getColorModel());
     myDataPair.setColorScale(theDataL.getColorScale());
     myDataPair.setPixelRatio(theDataL.getPixelRatio());
+    myDataPair.setColorMatrix(theDataL.getColorMatrix());
+    myDataPair.setColorTransfer(theDataL.getColorTransfer());
+    myDataPair.setPeakLuminance(theDataL.getPeakLuminance());
     myDataL.setColorModel(theDataL.getColorModel());
     myDataL.setColorScale(theDataL.getColorScale());
     myDataL.setPixelRatio(theDataL.getPixelRatio());
+    myDataL.setColorMatrix(theDataL.getColorMatrix());
+    myDataL.setColorTransfer(theDataL.getColorTransfer());
+    myDataL.setPeakLuminance(theDataL.getPeakLuminance());
     myDataR.setColorModel(theDataR.isNull() ? theDataL.getColorModel() : theDataR.getColorModel());
     myDataR.setColorScale(theDataR.isNull() ? theDataL.getColorScale() : theDataR.getColorScale());
     myDataR.setPixelRatio(theDataR.isNull() ? theDataL.getPixelRatio() : theDataR.getPixelRatio());
+    myDataR.setColorMatrix(theDataR.isNull() ? theDataL.getColorMatrix() : theDataR.getColorMatrix());
+    myDataR.setColorTransfer(theDataR.isNull() ? theDataL.getColorTransfer() : theDataR.getColorTransfer());
+    myDataR.setPeakLuminance(theDataR.isNull() ? theDataL.getPeakLuminance() : theDataR.getPeakLuminance());
 }
 
 inline bool canCopyReference(const StImage& theData) {
@@ -554,6 +563,9 @@ void StGLTextureData::updateData(const StGLDeviceCaps& theDeviceCaps,
         case StFormat_SeparateFrames: {
             myDataR.setColorModel(theDataR.getColorModel());
             myDataR.setPixelRatio(theDataR.getPixelRatio());
+            myDataR.setColorMatrix(theDataR.getColorMatrix());
+            myDataR.setColorTransfer(theDataR.getColorTransfer());
+            myDataR.setPeakLuminance(theDataR.getPeakLuminance());
             GLubyte* aDataDispl = myDataPtr;
             for(size_t aPlaneId = 0; aPlaneId < 4; ++aPlaneId) {
                 aDataDispl = readFromMono(theDataL.getPlane(aPlaneId), aDataDispl, myDataL.changePlane(aPlaneId));
@@ -817,6 +829,9 @@ static void prepareTextures(StGLContext&       theCtx,
     GLint anInternalFormat = GL_RGB8;
     theTextureFrame.setColorModel(theImage.getColorModel(),
                                   theImage.getColorScale());
+    theTextureFrame.setColorMatrix(theImage.getColorMatrix());
+    theTextureFrame.setColorTransfer(theImage.getColorTransfer());
+    theTextureFrame.setPeakLuminance(theImage.getPeakLuminance());
     for(size_t aPlaneId = 0; aPlaneId < 4; ++aPlaneId) {
         const StImagePlane& anImgPlane = theImage.getPlane(aPlaneId);
         StGLFrameTexture&   aTexture   = theTextureFrame.getPlane(aPlaneId);

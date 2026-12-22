@@ -3,6 +3,7 @@ project (StTests)
 set (USED_SRCFILES
   main.cpp
   StTestEmbed.cpp
+  StTestColor.cpp
   StTestGlBand.cpp
   StTestGlStress.cpp
   StTestImageLib.cpp
@@ -16,6 +17,7 @@ set (USED_MMFILES
 set (USED_INCFILES
   StTest.h
   StTestEmbed.h
+  StTestColor.h
   StTestGlBand.h
   StTestGlStress.h
   StTestImageLib.h
@@ -49,7 +51,7 @@ set_target_properties (${PROJECT_NAME} PROPERTIES FOLDER "Tools")
 st_set_target_output_dirs(${PROJECT_NAME})
 
 # internal dependencies
-set (aDeps StCore StShared)
+set (aDeps StCore StShared StGLWidgets)
 foreach (aDepIter ${aDeps})
   add_dependencies (${PROJECT_NAME} ${aDepIter})
   target_link_libraries (${PROJECT_NAME} PRIVATE ${aDepIter})

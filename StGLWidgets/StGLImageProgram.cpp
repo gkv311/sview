@@ -200,155 +200,139 @@ void StGLImageProgram::registerFragments(const StGLContext& theCtx) {
        "    theColor = aColor;"
        "}\n\n");
 
-    const char F_SHADER_YUV2RGB_MPEG[] =
+    // YUV -> RGB conversion coefficients passed via uniforms:
+    // - uYuvMatrix - rows of the 3x3 conversion matrix;
+    // - uYuvParams - (x) range bit scale, (y) luma scale, (z) luma offset, (w) chroma center.
+    const char F_YUV_UNIFORMS[] =
+       "uniform mat3 uYuvMatrix;\n"
+       "uniform vec4 uYuvParams;\n";
+
+    const char F_YUV_SAMPLERS_PLANAR[] =
        "uniform stSampler uTextureU;\n"
-       "uniform stSampler uTextureV;\n"
-       "void convertToRGB(inout vec4 color, in vec3 texCoordUV, in vec3 texCoordA) {\n"
-       "    vec3 colorYUV = vec3(color.stAlpha, stTexture(uTextureU, texCoordUV).stAlpha, stTexture(uTextureV, texCoordUV).stAlpha);\n"
-       "    colorYUV   *= TheRangeBits;\n"
-       "    colorYUV.x  = 1.1643 * (colorYUV.x - 0.0625);\n"
-       "    colorYUV.y -= 0.5;\n"
-       "    colorYUV.z -= 0.5;\n"
-       "    color.r = colorYUV.x +  1.5958 * colorYUV.z;\n"
-       "    color.g = colorYUV.x - 0.39173 * colorYUV.y - 0.81290 * colorYUV.z;\n"
-       "    color.b = colorYUV.x +   2.017 * colorYUV.y;\n"
+       "uniform stSampler uTextureV;\n";
+
+    const char F_YUV_SAMPLERS_NV[] =
+       "uniform stSampler uTextureU;\n";
+
+    const char F_YUV_SAMPLERS_ALPHA[] =
+       "uniform stSampler uTextureA;\n";
+
+    const char F_YUV_GETCOLOR_PLANAR[] =
+       "vec3 getYuvColor(in vec4 theColor, in vec3 theTexCoordUV) {\n"
+       "    vec3 aYuv = vec3(theColor.stAlpha,\n"
+       "                     stTexture(uTextureU, theTexCoordUV).stAlpha,\n"
+       "                     stTexture(uTextureV, theTexCoordUV).stAlpha);\n"
+       "    aYuv.x = (aYuv.x * uYuvParams.x - uYuvParams.z) * uYuvParams.y;\n"
+       "    aYuv.y = aYuv.y * uYuvParams.x - uYuvParams.w;\n"
+       "    aYuv.z = aYuv.z * uYuvParams.x - uYuvParams.w;\n"
+       "    return uYuvMatrix * aYuv;\n"
        "}\n\n";
 
-    const char F_SHADER_YUVA2RGB_MPEG[] =
-       "uniform stSampler uTextureU;\n"
-       "uniform stSampler uTextureV;\n"
-       "uniform stSampler uTextureA;\n"
+    // semi-planar (NV12-like) sampling - U plane packed into .r and V plane into .a of a single texture
+    const char F_YUV_GETCOLOR_NV[] =
+       "vec3 getYuvColor(in vec4 theColor, in vec3 theTexCoordUV) {\n"
+       "    vec2 aUV = stTexture(uTextureU, theTexCoordUV).ra;\n"
+       "    vec3 aYuv = vec3(theColor.stAlpha, aUV.x, aUV.y);\n"
+       "    aYuv.x = (aYuv.x * uYuvParams.x - uYuvParams.z) * uYuvParams.y;\n"
+       "    aYuv.y = aYuv.y * uYuvParams.x - uYuvParams.w;\n"
+       "    aYuv.z = aYuv.z * uYuvParams.x - uYuvParams.w;\n"
+       "    return uYuvMatrix * aYuv;\n"
+       "}\n\n";
+
+    const char F_SHADER_YUV2RGB[] =
        "void convertToRGB(inout vec4 color, in vec3 texCoordUV, in vec3 texCoordA) {\n"
-       "    vec3 colorYUV = vec3(color.stAlpha, stTexture(uTextureU, texCoordUV).stAlpha, stTexture(uTextureV, texCoordUV).stAlpha);\n"
-       "    colorYUV   *= TheRangeBits;\n"
-       "    colorYUV.x  = 1.1643 * (colorYUV.x - 0.0625);\n"
-       "    colorYUV.y -= 0.5;\n"
-       "    colorYUV.z -= 0.5;\n"
-       "    color.r = colorYUV.x +  1.5958 * colorYUV.z;\n"
-       "    color.g = colorYUV.x - 0.39173 * colorYUV.y - 0.81290 * colorYUV.z;\n"
-       "    color.b = colorYUV.x +   2.017 * colorYUV.y;\n"
-       "    color.a = stTexture(uTextureA, texCoordA).stAlpha;\n" // TODO how to handle TheRangeBits?
+       "    color.rgb = getYuvColor(color, texCoordUV);\n"
+       "}\n\n";
+
+    const char F_SHADER_YUVA2RGB[] =
+       "void convertToRGB(inout vec4 color, in vec3 texCoordUV, in vec3 texCoordA) {\n"
+       "    color.rgb = getYuvColor(color, texCoordUV);\n"
+       "    color.a = stTexture(uTextureA, texCoordA).stAlpha;\n" // TODO how to handle uYuvParams.x?
        "    drawAlphaBackground(color);\n"
        "}\n\n";
 
-    const char F_SHADER_YUV2RGB_FULL[] =
-       "uniform stSampler uTextureU;\n"
-       "uniform stSampler uTextureV;\n"
+    // HDR10 (PQ) / HLG tone mapping to SDR;
+    // the transfer decode part differs between PQ and HLG registrations
+    const char F_SHADER_YUV2RGB_HDR[] =
        "void convertToRGB(inout vec4 color, in vec3 texCoordUV, in vec3 texCoordA) {\n"
-       "    vec3 colorYUV = vec3(color.stAlpha, stTexture(uTextureU, texCoordUV).stAlpha, stTexture(uTextureV, texCoordUV).stAlpha);\n"
-       "    colorYUV   *= TheRangeBits;\n"
-       "    colorYUV.x  = colorYUV.x;\n"
-       "    colorYUV.y -= 0.5;\n"
-       "    colorYUV.z -= 0.5;\n"
-       "    color.r = colorYUV.x + 1.402 * colorYUV.z;\n"
-       "    color.g = colorYUV.x - 0.344 * colorYUV.y - 0.714 * colorYUV.z;\n"
-       "    color.b = colorYUV.x + 1.772 * colorYUV.y;\n"
+       "    color.rgb = getYuvColor(color, texCoordUV);\n"
+       "    vec3 aLinear = signalToLinearHdr(clamp(color.rgb, vec3(0.0), vec3(1.0)));\n"
+       "    vec3  aColor = pow(clamp(gamut2020To709(toneMapToSdr(aLinear, 100.0)), vec3(0.0), vec3(1.0)), vec3(1.0 / 2.2));\n"
+       "    float aNoise = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);\n" // hash dither against 8-bit banding
+       "    color.rgb    = aColor + (aNoise - 0.5) * (1.0 / 255.0);\n"
        "}\n\n";
 
-    const char F_SHADER_YUVA2RGB_FULL[] =
-       "uniform stSampler uTextureU;\n"
-       "uniform stSampler uTextureV;\n"
-       "uniform stSampler uTextureA;\n"
-       "void convertToRGB(inout vec4 color, in vec3 texCoordUV, in vec3 texCoordA) {\n"
-       "    vec3 colorYUV = vec3(color.stAlpha, stTexture(uTextureU, texCoordUV).stAlpha, stTexture(uTextureV, texCoordUV).stAlpha);\n"
-       "    colorYUV   *= TheRangeBits;\n"
-       "    colorYUV.x  = colorYUV.x;\n"
-       "    colorYUV.y -= 0.5;\n"
-       "    colorYUV.z -= 0.5;\n"
-       "    color.r = colorYUV.x + 1.402 * colorYUV.z;\n"
-       "    color.g = colorYUV.x - 0.344 * colorYUV.y - 0.714 * colorYUV.z;\n"
-       "    color.b = colorYUV.x + 1.772 * colorYUV.y;\n"
-       "    color.a = stTexture(uTextureA, texCoordA).stAlpha;\n" // TODO how to handle TheRangeBits?
-       "    drawAlphaBackground(color);\n"
+    // HDR10 (PQ / SMPTE ST 2084) inverse EOTF: signal [0,1] -> linear light [0,1], where 1.0 = 10000 cd/m2
+    const char F_HDR_DECODE_PQ[] =
+       "vec3 signalToLinearHdr(in vec3 theSignal) {\n"
+       "    vec3 aYm1 = pow(theSignal, vec3(1.0 / 78.84375));\n"
+       "    vec3 aNum = max(aYm1 - vec3(0.8359375), vec3(0.0));\n"
+       "    vec3 aDen = vec3(18.8515625) - vec3(18.6875) * aYm1;\n"
+       "    return pow(max(aNum / aDen, vec3(0.0)), vec3(1.0 / 0.1593017578125));\n"
        "}\n\n";
 
-    const char F_SHADER_YUVNV2RGB_MPEG[] =
-       "uniform stSampler uTextureU;\n"
-       "void convertToRGB(inout vec4 color, in vec3 texCoordUV, in vec3 texCoordA) {\n"
-       "    vec3 colorYUV = vec3(color.stAlpha, stTexture(uTextureU, texCoordUV).r, stTexture(uTextureU, texCoordUV).a);\n"
-       "    colorYUV   *= TheRangeBits;\n"
-       "    colorYUV.x  = 1.1643 * (colorYUV.x - 0.0625);\n"
-       "    colorYUV.y -= 0.5;\n"
-       "    colorYUV.z -= 0.5;\n"
-       "    color.r = colorYUV.x +  1.5958 * colorYUV.z;\n"
-       "    color.g = colorYUV.x - 0.39173 * colorYUV.y - 0.81290 * colorYUV.z;\n"
-       "    color.b = colorYUV.x +   2.017 * colorYUV.y;\n"
+    // HLG (ARIB STD-B67) inverse OETF + OOTF: signal [0,1] -> linear light [0,1], where 1.0 = 10000 cd/m2
+    const char F_HDR_DECODE_HLG[] =
+       "vec3 signalToLinearHdr(in vec3 theSignal) {\n"
+       "    vec3 aLow   = theSignal * theSignal / vec3(3.0);\n"
+       "    vec3 aHigh  = (exp((theSignal - vec3(0.55991073)) / vec3(0.17883277)) + vec3(0.28466892)) / vec3(12.0);\n"
+       "    vec3 aScene = mix(aLow, aHigh, step(vec3(0.5), theSignal));\n"
+       "    float aYs   = max(dot(aScene, vec3(0.2627, 0.6780, 0.0593)), 0.0);\n"
+       "    return pow(aScene, vec3(1.2)) * vec3(pow(aYs, 0.2)) * vec3(0.1);\n" // HLG reference display peak is 1000 cd/m2
        "}\n\n";
 
-    const char F_SHADER_YUVNV2RGB_FULL[] =
-       "uniform stSampler uTextureU;\n"
-       "void convertToRGB(inout vec4 color, in vec3 texCoordUV, in vec3 texCoordA) {\n"
-       "    vec3 colorYUV = vec3(color.stAlpha, stTexture(uTextureU, texCoordUV).r, stTexture(uTextureU, texCoordUV).a);\n"
-       "    colorYUV   *= TheRangeBits;\n"
-       "    colorYUV.x  = colorYUV.x;\n"
-       "    colorYUV.y -= 0.5;\n"
-       "    colorYUV.z -= 0.5;\n"
-       "    color.r = colorYUV.x + 1.402 * colorYUV.z;\n"
-       "    color.g = colorYUV.x - 0.344 * colorYUV.y - 0.714 * colorYUV.z;\n"
-       "    color.b = colorYUV.x + 1.772 * colorYUV.y;\n"
+    // BT.2020 -> BT.709 gamut conversion of linear light + extended Reinhard tone mapping;
+    // theLumScale converts linear light into units of SDR display white (~100 cd/m2)
+    const char F_HDR_GAMUT_TONEMAP[] =
+       "uniform float uHdrMaxLum;\n"
+       "vec3 gamut2020To709(in vec3 theColor) {\n"
+       "    return vec3( 1.6605 * theColor.r - 0.5876 * theColor.g - 0.0728 * theColor.b,\n"
+       "                -0.1246 * theColor.r + 1.1329 * theColor.g - 0.0083 * theColor.b,\n"
+       "                -0.0182 * theColor.r - 0.1006 * theColor.g + 1.1187 * theColor.b);\n"
+       "}\n\n"
+       "vec3 toneMapToSdr(in vec3 theLinear, in float theLumScale) {\n"
+       "    float aPeak = uHdrMaxLum > 0.0 ? uHdrMaxLum : 1000.0;\n" // nominal peak luminance of the PQ reference display
+       "    vec3  aColor  = theLinear * theLumScale;\n"
+       "    float aWhite  = max(aPeak / 100.0, 1.0);\n"
+       "    vec3  aWhite2 = vec3(aWhite * aWhite);\n"
+       "    return clamp(aColor * (aColor + aWhite2) / ((aColor + vec3(1.0)) * aWhite2), vec3(0.0), vec3(1.0));\n"
        "}\n\n";
 
-    regToRgb(theCtx, FragToRgb_FromYuvFull, StString()
-        + "const float TheRangeBits = 1.0;\n"
-        + F_SHADER_YUV2RGB_FULL);
+    regToRgb(theCtx, FragToRgb_FromYuv, StString()
+        + F_YUV_UNIFORMS
+        + F_YUV_SAMPLERS_PLANAR
+        + F_YUV_GETCOLOR_PLANAR
+        + F_SHADER_YUV2RGB);
 
-    regToRgb(theCtx, FragToRgb_FromYuvaFull, StString()
-        + "const float TheRangeBits = 1.0;\n"
+    regToRgb(theCtx, FragToRgb_FromYuvPq, StString()
+        + F_YUV_UNIFORMS
+        + F_YUV_SAMPLERS_PLANAR
+        + F_YUV_GETCOLOR_PLANAR
+        + F_HDR_DECODE_PQ
+        + F_HDR_GAMUT_TONEMAP
+        + F_SHADER_YUV2RGB_HDR);
+
+    regToRgb(theCtx, FragToRgb_FromYuvHlg, StString()
+        + F_YUV_UNIFORMS
+        + F_YUV_SAMPLERS_PLANAR
+        + F_YUV_GETCOLOR_PLANAR
+        + F_HDR_DECODE_HLG
+        + F_HDR_GAMUT_TONEMAP
+        + F_SHADER_YUV2RGB_HDR);
+
+    regToRgb(theCtx, FragToRgb_FromYuva, StString()
+        + F_YUV_UNIFORMS
+        + F_YUV_SAMPLERS_PLANAR
+        + F_YUV_SAMPLERS_ALPHA
+        + F_YUV_GETCOLOR_PLANAR
         + F_ALPHA_BACKGROUND
-        + F_SHADER_YUVA2RGB_FULL);
+        + F_SHADER_YUVA2RGB);
 
-    regToRgb(theCtx, FragToRgb_FromYuvMpeg, StString()
-        + "const float TheRangeBits = 1.0;\n"
-        + F_SHADER_YUV2RGB_MPEG);
-
-    regToRgb(theCtx, FragToRgb_FromYuvaMpeg, StString()
-        + "const float TheRangeBits = 1.0;\n"
-        + F_ALPHA_BACKGROUND
-        + F_SHADER_YUVA2RGB_MPEG);
-
-    regToRgb(theCtx, FragToRgb_FromYuv9Full, StString()
-        + "const float TheRangeBits = 65535.0 / 511.0;\n"
-        + F_SHADER_YUV2RGB_FULL);
-
-    regToRgb(theCtx, FragToRgb_FromYuva9Full, StString()
-        + "const float TheRangeBits = 65535.0 / 511.0;\n"
-        + F_ALPHA_BACKGROUND
-        + F_SHADER_YUVA2RGB_FULL);
-
-    regToRgb(theCtx, FragToRgb_FromYuv9Mpeg, StString()
-        + "const float TheRangeBits = 65535.0 / 511.0;\n"
-        + F_SHADER_YUV2RGB_MPEG);
-
-    regToRgb(theCtx, FragToRgb_FromYuva9Mpeg, StString()
-        + "const float TheRangeBits = 65535.0 / 511.0;\n"
-        + F_ALPHA_BACKGROUND
-        + F_SHADER_YUVA2RGB_MPEG);
-
-    regToRgb(theCtx, FragToRgb_FromYuv10Full, StString()
-        + "const float TheRangeBits = 65535.0 / 1023.0;\n"
-        + F_SHADER_YUV2RGB_FULL);
-
-    regToRgb(theCtx, FragToRgb_FromYuva10Full, StString()
-        + "const float TheRangeBits = 65535.0 / 1023.0;\n"
-        + F_ALPHA_BACKGROUND
-        + F_SHADER_YUVA2RGB_FULL);
-
-    regToRgb(theCtx, FragToRgb_FromYuv10Mpeg, StString()
-        + "const float TheRangeBits = 65535.0 / 1023.0;\n"
-        + F_SHADER_YUV2RGB_MPEG);
-
-    regToRgb(theCtx, FragToRgb_FromYuva10Mpeg, StString()
-        + "const float TheRangeBits = 65535.0 / 1023.0;\n"
-        + F_ALPHA_BACKGROUND
-        + F_SHADER_YUVA2RGB_MPEG);
-
-    regToRgb(theCtx, FragToRgb_FromYuvNvFull, StString()
-        + "const float TheRangeBits = 1.0;\n"
-        + F_SHADER_YUVNV2RGB_FULL);
-
-    regToRgb(theCtx, FragToRgb_FromYuvNvMpeg, StString()
-        + "const float TheRangeBits = 1.0;\n"
-        + F_SHADER_YUVNV2RGB_MPEG);
+    regToRgb(theCtx, FragToRgb_FromYuvNv, StString()
+        + F_YUV_UNIFORMS
+        + F_YUV_SAMPLERS_NV
+        + F_YUV_GETCOLOR_NV
+        + F_SHADER_YUV2RGB);
 
     // main shader parts
     const char V_SHADER_FLAT[] =
@@ -472,6 +456,27 @@ void StGLImageProgram::setCubeTextureFlipZ(StGLContext& theCtx,
     theCtx.core20fwd->glUniform1f(uniTexCubeFlipZLoc, theToFlip ? 1.0f : -1.0f);
 }
 
+void StGLImageProgram::setHdrMaxLuminance(StGLContext& theCtx,
+                                          GLfloat theMaxLuminance) {
+    theCtx.core20fwd->glUniform1f(uniHdrMaxLumLoc, theMaxLuminance);
+}
+
+void StGLImageProgram::setYuvColorParams(StGLContext&    theCtx,
+                                         const StGLVec3& theRowR,
+                                         const StGLVec3& theRowG,
+                                         const StGLVec3& theRowB,
+                                         const StGLVec4& theParams) {
+    // GLSL mat3 is uploaded by columns (transpose flag must be GL_FALSE within OpenGL ES),
+    // while the conversion matrix is passed here by rows
+    GLfloat aMat3[9] = {
+        theRowR.x(), theRowG.x(), theRowB.x(),
+        theRowR.y(), theRowG.y(), theRowB.y(),
+        theRowR.z(), theRowG.z(), theRowB.z(),
+    };
+    theCtx.core20fwd->glUniformMatrix3fv(uniYuvMatrixLoc, 1, GL_FALSE, aMat3);
+    theCtx.core20fwd->glUniform4fv(uniYuvParamsLoc, 1, theParams);
+}
+
 void StGLImageProgram::setupCorrection(StGLContext& theCtx) {
     if(getFragmentShaderPart(FragSection_Correct) == FragCorrect_Off) {
         return;
@@ -488,9 +493,13 @@ void StGLImageProgram::setupCorrection(StGLContext& theCtx) {
 
 /**
  * Return color conversion shader part from StImage definition.
+ * YUV matrix / signal range / bit depth are passed via uniforms,
+ * so only essentially different workflows are distinguished here.
  */
 static inline StGLImageProgram::FragToRgb getColorShader(const StImage::ImgColorModel theColorModel,
-                                                         const StImage::ImgColorScale theColorScale) {
+                                                         const StImage::ImgColorScale theColorScale,
+                                                         const StImage::ImgColorMatrix theColorMatrix,
+                                                         const StImage::ImgColorTransfer theColorTransfer) {
     switch(theColorModel) {
         case StImage::ImgColor_RGB:  return StGLImageProgram::FragToRgb_FromRgb;
         case StImage::ImgColor_RGBA: return StGLImageProgram::FragToRgb_FromRgba;
@@ -499,17 +508,22 @@ static inline StGLImageProgram::FragToRgb getColorShader(const StImage::ImgColor
         case StImage::ImgColor_YUV:
         case StImage::ImgColor_YUVA: {
             const bool hasAlpha = theColorModel == StImage::ImgColor_YUVA;
-            switch(theColorScale) {
-                case StImage::ImgScale_Mpeg9:  return hasAlpha ? StGLImageProgram::FragToRgb_FromYuva9Mpeg  : StGLImageProgram::FragToRgb_FromYuv9Mpeg;
-                case StImage::ImgScale_Mpeg10: return hasAlpha ? StGLImageProgram::FragToRgb_FromYuva10Mpeg : StGLImageProgram::FragToRgb_FromYuv10Mpeg;
-                case StImage::ImgScale_Jpeg9:  return hasAlpha ? StGLImageProgram::FragToRgb_FromYuva9Full  : StGLImageProgram::FragToRgb_FromYuv9Full;
-                case StImage::ImgScale_Jpeg10: return hasAlpha ? StGLImageProgram::FragToRgb_FromYuva10Full : StGLImageProgram::FragToRgb_FromYuv10Full;
-                case StImage::ImgScale_Mpeg:   return hasAlpha ? StGLImageProgram::FragToRgb_FromYuvaMpeg   : StGLImageProgram::FragToRgb_FromYuvMpeg;
-                case StImage::ImgScale_Full:   return hasAlpha ? StGLImageProgram::FragToRgb_FromYuvaFull   : StGLImageProgram::FragToRgb_FromYuvFull;
-                case StImage::ImgScale_NvMpeg: return StGLImageProgram::FragToRgb_FromYuvNvMpeg;
-                case StImage::ImgScale_NvFull: return StGLImageProgram::FragToRgb_FromYuvNvFull;
+            const bool isNv = theColorScale == StImage::ImgScale_NvMpeg
+                           || theColorScale == StImage::ImgScale_NvFull;
+            // HDR tone mapping is defined only for BT.2020 non-constant luma matrix
+            if(!hasAlpha
+            && !isNv
+            && theColorMatrix == StImage::ImgMatrix_Bt2020Ncl) {
+                switch(theColorTransfer) {
+                    case StImage::ImgTrc_Pq:  return StGLImageProgram::FragToRgb_FromYuvPq;
+                    case StImage::ImgTrc_Hlg: return StGLImageProgram::FragToRgb_FromYuvHlg;
+                    default: break;
+                }
             }
-            return hasAlpha ? StGLImageProgram::FragToRgb_FromYuvaFull : StGLImageProgram::FragToRgb_FromYuvFull;
+            if(isNv) {
+                return StGLImageProgram::FragToRgb_FromYuvNv;
+            }
+            return hasAlpha ? StGLImageProgram::FragToRgb_FromYuva : StGLImageProgram::FragToRgb_FromYuv;
         }
         default: {
             ST_DEBUG_LOG("No GLSL shader for this color model = " + theColorModel);
@@ -523,7 +537,9 @@ bool StGLImageProgram::init(StGLContext&                 theCtx,
                             const StImage::ImgColorModel theColorModel,
                             const StImage::ImgColorScale theColorScale,
                             const FragGetColor           theFilter,
-                            const FragTexEAC theTexCoord) {
+                            const FragTexEAC theTexCoord,
+                            const StImage::ImgColorMatrix theColorMatrix,
+                            const StImage::ImgColorTransfer theColorTransfer) {
     registerFragments(theCtx);
 
     // re-configure shader parts when required
@@ -535,8 +551,8 @@ bool StGLImageProgram::init(StGLContext&                 theCtx,
                                       params.brightness->isDefaultValue()
                                    && params.saturation->isDefaultValue()
                                    && hasNoColorScale() ? FragCorrect_Off : FragCorrect_On) || isChanged;
-    int aToRgb = getColorShader(theColorModel, theColorScale);
-    if(aToRgb >= FragToRgb_FromYuvFull
+    int aToRgb = getColorShader(theColorModel, theColorScale, theColorMatrix, theColorTransfer);
+    if(aToRgb >= FragToRgb_FromYuv
     && theFilter == FragGetColor_Cubemap) {
         aToRgb += FragToRgb_CUBEMAP;
     }
@@ -560,6 +576,9 @@ bool StGLImageProgram::init(StGLContext&                 theCtx,
         uniTexCubeFlipZLoc    = myActiveProgram->getUniformLocation(theCtx, "uTexCubeFlipZ");
         uniColorProcessingLoc = myActiveProgram->getUniformLocation(theCtx, "uColorProcessing");
         uniGammaLoc           = myActiveProgram->getUniformLocation(theCtx, "uGamma");
+        uniHdrMaxLumLoc       = myActiveProgram->getUniformLocation(theCtx, "uHdrMaxLum");
+        uniYuvMatrixLoc       = myActiveProgram->getUniformLocation(theCtx, "uYuvMatrix");
+        uniYuvParamsLoc       = myActiveProgram->getUniformLocation(theCtx, "uYuvParams");
         myActiveProgram->atrVVertexLoc  = myActiveProgram->getAttribLocation(theCtx, "vVertex");
         myActiveProgram->atrVTCoordLoc  = myActiveProgram->getAttribLocation(theCtx, "vTexCoord");
         myActiveProgram->atrVNormalLoc  = myActiveProgram->getAttribLocation(theCtx, "vNormal");

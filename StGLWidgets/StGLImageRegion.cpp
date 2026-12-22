@@ -15,6 +15,7 @@
 #include <StGLCore/StGLCore20.h>
 
 #include <StCore/StEvent.h>
+#include <StImage/StColorSpace.h>
 #include <StSlots/StAction.h>
 
 namespace {
@@ -767,6 +768,29 @@ void StGLImageRegion::stglDraw(unsigned int theView) {
     StGLWidget::stglDraw(theView);
 }
 
+void StGLImageRegion::setupYuvColorParams(StGLContext&             theCtx,
+                                          const StGLFrameTextures& theTextures) {
+    switch(theTextures.getColorModel()) {
+        case StImage::ImgColor_YUV:
+        case StImage::ImgColor_YUVA: {
+            const StYuvColorCoeffs aCoeffs = StColorSpace::getYuvCoeffs(theTextures.getColorMatrix());
+            const bool isLimited = StColorSpace::isLimitedRange(theTextures.getColorScale());
+            StVec3<double> aRowR, aRowG, aRowB;
+            StColorSpace::getYuvToRgbMatrix(aCoeffs, isLimited, aRowR, aRowG, aRowB);
+            const StGLVec3 aMatRowR(GLfloat(aRowR.r()), GLfloat(aRowR.g()), GLfloat(aRowR.b()));
+            const StGLVec3 aMatRowG(GLfloat(aRowG.r()), GLfloat(aRowG.g()), GLfloat(aRowG.b()));
+            const StGLVec3 aMatRowB(GLfloat(aRowB.r()), GLfloat(aRowB.g()), GLfloat(aRowB.b()));
+            const StGLVec4 aParams(GLfloat(StColorSpace::getRangeBits(theTextures.getColorScale())),
+                                   GLfloat(StColorSpace::getLumaScale(isLimited)),
+                                   GLfloat(StColorSpace::getLumaOffset(isLimited)),
+                                   GLfloat(StColorSpace::getChromaCenter()));
+            myProgram.setYuvColorParams(theCtx, aMatRowR, aMatRowG, aMatRowB, aParams);
+            break;
+        }
+        default: break;
+    }
+}
+
 void StGLImageRegion::stglDrawView(unsigned int theView) {
     StGLQuadTexture::LeftOrRight aLeftOrRight = StGLQuadTexture::LEFT_TEXTURE;
     std::shared_ptr<StStereoParams> aParams = getSource();
@@ -1141,7 +1165,9 @@ void StGLImageRegion::stglDrawView(unsigned int theView) {
                 aModelMat.translate(StGLVec3( aSepDeltaX * 0.5f,  aSepDeltaY * 0.5f, 0.0f));
             }
 
-            if(myProgram.init(aCtx, aTextures.getColorModel(), aTextures.getColorScale(), aColorGetter)) {
+            if(myProgram.init(aCtx, aTextures.getColorModel(), aTextures.getColorScale(), aColorGetter,
+                              StGLImageProgram::FragTexEAC_Off, aTextures.getColorMatrix(),
+                              aTextures.getColorTransfer())) {
                 myProgram.getActiveProgram()->use(aCtx);
 
                 // setup data rectangle in the texture
@@ -1149,6 +1175,8 @@ void StGLImageRegion::stglDrawView(unsigned int theView) {
                 myProgram.setTextureMainDataSize(aCtx, aClampVec);
                 myProgram.setTextureUVDataSize  (aCtx, aClampUV);
                 myProgram.setTextureADataSize   (aCtx, aClampA);
+                myProgram.setHdrMaxLuminance    (aCtx, aTextures.getPeakLuminance());
+                setupYuvColorParams             (aCtx, aTextures);
 
                 StGLMatrix anOrthoMat;
                 anOrthoMat.initOrtho(StGLVolume(-aRectRatio * aFrustrumL, aRectRatio * aFrustrumR,
@@ -1198,7 +1226,9 @@ void StGLImageRegion::stglDrawView(unsigned int theView) {
 
             if(!myProgram.init(aCtx, aTextures.getColorModel(), aTextures.getColorScale(),
                                StGLImageProgram::FragGetColor_Cubemap,
-                               aViewMode == StViewSurface_CubemapEAC ? StGLImageProgram::FragTexEAC_On : StGLImageProgram::FragTexEAC_Off)) {
+                               aViewMode == StViewSurface_CubemapEAC ? StGLImageProgram::FragTexEAC_On : StGLImageProgram::FragTexEAC_Off,
+                               aTextures.getColorMatrix(),
+                               aTextures.getColorTransfer())) {
                 break;
             }
 
@@ -1209,6 +1239,8 @@ void StGLImageRegion::stglDrawView(unsigned int theView) {
             myProgram.setTextureMainDataSize(aCtx, aClampVec);
             myProgram.setTextureUVDataSize  (aCtx, aClampUV);
             myProgram.setTextureADataSize   (aCtx, aClampA);
+            myProgram.setHdrMaxLuminance    (aCtx, aTextures.getPeakLuminance());
+            setupYuvColorParams             (aCtx, aTextures);
             myProgram.setCubeTextureFlipZ   (aCtx, aParams->ToFlipCubeZ);
 
             const float aScale = aParams->ScaleFactor;
@@ -1251,7 +1283,8 @@ void StGLImageRegion::stglDrawView(unsigned int theView) {
         case StViewSurface_Theater:
         case StViewSurface_Hemisphere:
         case StViewSurface_Sphere: {
-            if(!myProgram.init(aCtx, aTextures.getColorModel(), aTextures.getColorScale(), aColorGetter)) {
+            if(!myProgram.init(aCtx, aTextures.getColorModel(), aTextures.getColorScale(), aColorGetter,
+                               StGLImageProgram::FragTexEAC_Off, aTextures.getColorMatrix())) {
                 break;
             }
 
@@ -1301,6 +1334,8 @@ void StGLImageRegion::stglDrawView(unsigned int theView) {
             myProgram.setTextureMainDataSize(aCtx, aClampVec);
             myProgram.setTextureUVDataSize  (aCtx, aClampUV);
             myProgram.setTextureADataSize   (aCtx, aClampA);
+            myProgram.setHdrMaxLuminance    (aCtx, aTextures.getPeakLuminance());
+            setupYuvColorParams             (aCtx, aTextures);
 
             myProgram.getActiveProgram()->setModelMat(aCtx, aModelMat);
             if(myProjCam.isCustomProjection()) {

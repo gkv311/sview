@@ -21,6 +21,7 @@
 #include <StFile/StFolder.h>
 
 #include "StTestMutex.h"
+#include "StTestColor.h"
 #include "StTestGlBand.h"
 #include "StTestEmbed.h"
 #include "StTestImageLib.h"
@@ -51,6 +52,7 @@ int main(int , char** ) { // force console output
 
     std::vector<StString> anArgs = StProcess::getArguments();
     const StString ST_TEST_MUTICES = "mutex";
+    const StString ST_TEST_COLOR   = "color";
     const StString ST_TEST_GLBAND  = "glband";
     const StString ST_TEST_GLHANG  = "glhang";
     const StString ST_TEST_EMBED   = "embed";
@@ -63,6 +65,11 @@ int main(int , char** ) { // force console output
             // mutex speed test
             StTestMutex aMutices;
             aMutices.perform();
+            ++aFound;
+        } else if(aParam == ST_TEST_COLOR) {
+            // color conversion GL vs CPU parity test
+            StTestColor aColor;
+            aColor.perform();
             ++aFound;
         } else if(aParam == ST_TEST_GLBAND) {
             // gl <-> cpu trasfer speed test
@@ -94,6 +101,10 @@ int main(int , char** ) { // force console output
             StTestMutex aMutices;
             aMutices.perform();
 
+            // color conversion GL vs CPU parity test
+            StTestColor aColor;
+            aColor.perform();
+
             // gl <-> cpu trasfer speed test
             StTestGlBand aGlBand;
             aGlBand.perform();
@@ -112,6 +123,7 @@ int main(int , char** ) { // force console output
         st::cout << stostream_text("No test selected. Options:\n")
                  << stostream_text("  all    - execute all available tests\n")
                  << stostream_text("  mutex  - mutex speed test\n")
+                 << stostream_text("  color  - color conversion GL/CPU parity test\n")
                  << stostream_text("  glband - gl <-> cpu trasfer speed test\n")
                  << stostream_text("  glhang - gl stress test\n")
                  << stostream_text("  embed  - test window embedding\n")

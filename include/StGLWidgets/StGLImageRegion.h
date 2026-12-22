@@ -344,6 +344,9 @@ class StGLImageRegion : public StGLWidget {
                                const StPanorama thePano = StPanorama_OFF);
     ST_LOCAL void stglDrawView(unsigned int theView);
 
+    ST_LOCAL void setupYuvColorParams(StGLContext&            theCtx,
+                                      const StGLFrameTextures& theTextures);
+
     ST_LOCAL bool resetParams();
 
         private: //! @name private fields

@@ -11,6 +11,7 @@ sView yy.MM (in development)
 - Linux - D-Bus `org.freedesktop.ScreenSaver` is now used to keep display on
           instead of `xdg-screensaver` that doesn't work on some systems.
 - Movie Player - added handling of right-first flag within frame sequence videos.
+- Movie Player - added tone mapping of HDR10/HLG (PQ/HLG) video to SDR.
 - Image Viewer - Left/Right swap flag is now reset after saving JPS metadata.
 - Playlist widget now automatically scrolls to active item to make it visible.
 - Fixed misbehavior of double-click in some scenarios.
