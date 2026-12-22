@@ -132,45 +132,49 @@ jobs:
       run: |
         export LD_LIBRARY_PATH=$PWD/sview-install/lib
         # weston must be started with --debug, otherwise weston-screenshooter fails
-        export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/xdg-runtime}"
-        mkdir -p "$XDG_RUNTIME_DIR"
-        # weston creates the Wayland socket only in an owner-only runtime directory
-        chmod 0700 "$XDG_RUNTIME_DIR"
-        weston --debug --no-config --backend=headless --width=1920 --height=1080 --idle-time=0 &
+        # use a private runtime directory - a weston instance leaked by a previous
+        # step (wlheadless-run shares XDG_RUNTIME_DIR) would silently push the
+        # new compositor onto wayland-1 instead of wayland-0
+        export XDG_RUNTIME_DIR="$(mktemp -d /tmp/sview-wl-rt.XXXXXX)"
+        weston --debug --no-config --backend=headless --width=1920 --height=1080 --idle-time=0 \
+          --socket=wayland-0 --use-pixman --log=weston-player.log &
         aWestonPid=$!
+        trap 'kill $aWestonPid 2>/dev/null' EXIT
         export WAYLAND_DISPLAY=wayland-0
-        for aTry in $(seq 1 20); do
+        for aTry in $(seq 1 50); do
           [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] && break
           sleep 0.2
         done
         if [ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; then
           echo "::error::Weston has not created the Wayland socket $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+          ls -la "$XDG_RUNTIME_DIR" || true
+          cat weston-player.log || true
           exit 1
         fi
         bash ./sview.git/adm/ci/screenshot.sh ./sview-install/sview-player-linux.png 5 \
           ./sview-install/bin/sView --windowLeft=100 --windowTop=100
-        kill $aWestonPid
     - name: Run StImageViewer (capture screenshot)
       run: |
         export LD_LIBRARY_PATH=$PWD/sview-install/lib
-        export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/xdg-runtime}"
-        mkdir -p "$XDG_RUNTIME_DIR"
-        # weston creates the Wayland socket only in an owner-only runtime directory
-        chmod 0700 "$XDG_RUNTIME_DIR"
-        weston --debug --no-config --backend=headless --width=1920 --height=1080 --idle-time=0 &
+        # use a private runtime directory, see the previous step
+        export XDG_RUNTIME_DIR="$(mktemp -d /tmp/sview-wl-rt.XXXXXX)"
+        weston --debug --no-config --backend=headless --width=1920 --height=1080 --idle-time=0 \
+          --socket=wayland-0 --use-pixman --log=weston-viewer.log &
         aWestonPid=$!
+        trap 'kill $aWestonPid 2>/dev/null' EXIT
         export WAYLAND_DISPLAY=wayland-0
-        for aTry in $(seq 1 20); do
+        for aTry in $(seq 1 50); do
           [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] && break
           sleep 0.2
         done
         if [ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; then
           echo "::error::Weston has not created the Wayland socket $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+          ls -la "$XDG_RUNTIME_DIR" || true
+          cat weston-viewer.log || true
           exit 1
         fi
         bash ./sview.git/adm/ci/screenshot.sh ./sview-install/sview-viewer-linux.png 2 \
           ./sview-install/bin/sView ./sview.git/share/sView/demo/demo.jps
-        kill $aWestonPid
     - name: Upload artifacts
       uses: actions/upload-artifact@v6
       with:
@@ -254,46 +258,50 @@ jobs:
         export LD_LIBRARY_PATH=$PWD/sview-install/lib
         export ST_WINDOW_BACKEND=wayland
         # weston must be started with --debug, otherwise weston-screenshooter fails
-        export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/xdg-runtime}"
-        mkdir -p "$XDG_RUNTIME_DIR"
-        # weston creates the Wayland socket only in an owner-only runtime directory
-        chmod 0700 "$XDG_RUNTIME_DIR"
-        weston --debug --no-config --backend=headless --width=1920 --height=1080 --idle-time=0 &
+        # use a private runtime directory - a weston instance leaked by a previous
+        # step (wlheadless-run shares XDG_RUNTIME_DIR) would silently push the
+        # new compositor onto wayland-1 instead of wayland-0
+        export XDG_RUNTIME_DIR="$(mktemp -d /tmp/sview-wl-rt.XXXXXX)"
+        weston --debug --no-config --backend=headless --width=1920 --height=1080 --idle-time=0 \
+          --socket=wayland-0 --use-pixman --log=weston-player.log &
         aWestonPid=$!
+        trap 'kill $aWestonPid 2>/dev/null' EXIT
         export WAYLAND_DISPLAY=wayland-0
-        for aTry in $(seq 1 20); do
+        for aTry in $(seq 1 50); do
           [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] && break
           sleep 0.2
         done
         if [ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; then
           echo "::error::Weston has not created the Wayland socket $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+          ls -la "$XDG_RUNTIME_DIR" || true
+          cat weston-player.log || true
           exit 1
         fi
         bash ./sview.git/adm/ci/screenshot.sh ./sview-install/sview-player-linux.png 5 \
           ./sview-install/bin/sView --windowLeft=100 --windowTop=100
-        kill $aWestonPid
     - name: Run StImageViewer (Wayland backend, capture screenshot)
       run: |
         export LD_LIBRARY_PATH=$PWD/sview-install/lib
         export ST_WINDOW_BACKEND=wayland
-        export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/xdg-runtime}"
-        mkdir -p "$XDG_RUNTIME_DIR"
-        # weston creates the Wayland socket only in an owner-only runtime directory
-        chmod 0700 "$XDG_RUNTIME_DIR"
-        weston --debug --no-config --backend=headless --width=1920 --height=1080 --idle-time=0 &
+        # use a private runtime directory, see the previous step
+        export XDG_RUNTIME_DIR="$(mktemp -d /tmp/sview-wl-rt.XXXXXX)"
+        weston --debug --no-config --backend=headless --width=1920 --height=1080 --idle-time=0 \
+          --socket=wayland-0 --use-pixman --log=weston-viewer.log &
         aWestonPid=$!
+        trap 'kill $aWestonPid 2>/dev/null' EXIT
         export WAYLAND_DISPLAY=wayland-0
-        for aTry in $(seq 1 20); do
+        for aTry in $(seq 1 50); do
           [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] && break
           sleep 0.2
         done
         if [ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; then
           echo "::error::Weston has not created the Wayland socket $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+          ls -la "$XDG_RUNTIME_DIR" || true
+          cat weston-viewer.log || true
           exit 1
         fi
         bash ./sview.git/adm/ci/screenshot.sh ./sview-install/sview-viewer-linux.png 2 \
           ./sview-install/bin/sView ./sview.git/share/sView/demo/demo.jps
-        kill $aWestonPid
     - name: Upload artifacts
       uses: actions/upload-artifact@v6
       with:
