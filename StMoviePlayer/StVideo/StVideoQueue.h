@@ -422,6 +422,10 @@ private:
     volatile StFormat          myStFormatInStream;//!< source format information retrieved from stream
     volatile bool              myIsTheaterMode;   //!< flag indicating theater mode
 
+    StImage::ImgColorMatrix    myColorMatrixInStream = StImage::ImgMatrix_Unknown; //!< stream's YUV->RGB conversion matrix
+    StImage::ImgColorTransfer  myColorTrcInStream    = StImage::ImgTrc_Unknown;    //!< stream's color transfer function
+    GLfloat                    myPeakLumInStream     = 0.0f; //!< stream's maximal luminance in cd/m2 (nits), or 0 if unknown
+
 };
 
 #endif // __StVideoQueue_h_

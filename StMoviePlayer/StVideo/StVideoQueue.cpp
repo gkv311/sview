@@ -21,6 +21,8 @@
 #include <StStrings/StStringStream.h>
 #include <StThreads/StThread.h>
 
+#include <libavutil/mastering_display_metadata.h>
+
 #if (defined(_WIN64) || defined(__WIN64__))\
  || (defined(_LP64)  || defined(__LP64__))
     #define ST_USE64PTR
@@ -483,6 +485,74 @@ bool StVideoQueue::init(AVFormatContext*   theFormatCtx,
         }
     }
 
+    // YUV->RGB color matrix and color transfer function of the stream
+    myColorMatrixInStream = StImage::ImgMatrix_Unknown;
+    myColorTrcInStream    = StImage::ImgTrc_Unknown;
+    myPeakLumInStream     = 0.0f;
+    switch(myCodecCtx->colorspace) {
+        case AVCOL_SPC_BT709:        myColorMatrixInStream = StImage::ImgMatrix_Bt709;     break;
+        case AVCOL_SPC_BT2020_NCL:
+        case AVCOL_SPC_BT2020_CL:    myColorMatrixInStream = StImage::ImgMatrix_Bt2020Ncl; break;
+        case AVCOL_SPC_SMPTE170M:
+        case AVCOL_SPC_BT470BG:      myColorMatrixInStream = StImage::ImgMatrix_Bt601;     break;
+        default: break;
+    }
+    switch(myCodecCtx->color_trc) {
+        case AVCOL_TRC_SMPTE2084:    myColorTrcInStream = StImage::ImgTrc_Pq;      break;
+        case AVCOL_TRC_ARIB_STD_B67: myColorTrcInStream = StImage::ImgTrc_Hlg;     break;
+        case AVCOL_TRC_IEC61966_2_1:
+        case AVCOL_TRC_GAMMA22:      myColorTrcInStream = StImage::ImgTrc_Gamma22; break;
+        default: break;
+    }
+    if(myColorTrcInStream == StImage::ImgTrc_Pq
+    || myColorTrcInStream == StImage::ImgTrc_Hlg) {
+        // maximal luminance defined by mastering display metadata or content light level
+        const AVMasteringDisplayMetadata* aMastering = NULL;
+        int aMasteringSize = 0;
+#if(LIBAVFORMAT_VERSION_INT >= AV_VERSION_INT(60, 15, 100))
+        for(int i = 0; i < myStream->codecpar->nb_coded_side_data; ++i) {
+            const AVPacketSideData* aSideData = &myStream->codecpar->coded_side_data[i];
+            if(aSideData->type == AV_PKT_DATA_MASTERING_DISPLAY_METADATA) {
+                aMastering = (const AVMasteringDisplayMetadata* )aSideData->data;
+                aMasteringSize = int(aSideData->size);
+                break;
+            }
+        }
+#else
+        aMastering = (const AVMasteringDisplayMetadata* )av_stream_get_side_data(myStream, AV_PKT_DATA_MASTERING_DISPLAY_METADATA, &aMasteringSize);
+#endif
+        if(aMastering != NULL
+        && aMasteringSize >= int(sizeof(AVMasteringDisplayMetadata))
+        && aMastering->has_luminance) {
+            myPeakLumInStream = GLfloat(av_q2d(aMastering->max_luminance));
+        } else {
+            const AVContentLightMetadata* aLight = NULL;
+            int aLightSize = 0;
+#if(LIBAVFORMAT_VERSION_INT >= AV_VERSION_INT(60, 15, 100))
+            for(int i = 0; i < myStream->codecpar->nb_coded_side_data; ++i) {
+                const AVPacketSideData* aSideData = &myStream->codecpar->coded_side_data[i];
+                if(aSideData->type == AV_PKT_DATA_CONTENT_LIGHT_LEVEL) {
+                    aLight = (const AVContentLightMetadata* )aSideData->data;
+                    aLightSize = int(aSideData->size);
+                    break;
+                }
+            }
+#else
+            aLight = (const AVContentLightMetadata* )av_stream_get_side_data(myStream, AV_PKT_DATA_CONTENT_LIGHT_LEVEL, &aLightSize);
+#endif
+            if(aLight != NULL
+            && aLightSize >= int(sizeof(AVContentLightMetadata))) {
+                myPeakLumInStream = GLfloat(aLight->MaxCLL);
+            }
+        }
+        if(myPeakLumInStream <= 0.0f) {
+            myPeakLumInStream = 1000.0f; // nominal peak luminance of the PQ reference display
+        }
+    }
+    ST_DEBUG_LOG("Stream colors: matrix= " + int(myColorMatrixInStream)
+              + ", trc= " + int(myColorTrcInStream)
+              + ", peakLum= " + myPeakLumInStream);
+
     // stereoscopic mode tags
     myStFormatInStream = check720in1080() ? StFormat_Tiled4x : StFormat_AUTO;
     myIsFrameSeqRightFirst = false;
@@ -616,6 +686,9 @@ void StVideoQueue::prepareFrame(const StFormat theSrcFormat) {
 
         if(myTextureQueue->getDeviceCaps().isSupportedFormat(aPlaneFrmt)) {
             myDataAdp.setColorModel(aDimsYUV.hasAlpha ? StImage::ImgColor_YUVA : StImage::ImgColor_YUV);
+            myDataAdp.setColorMatrix(myColorMatrixInStream);
+            myDataAdp.setColorTransfer(myColorTrcInStream);
+            myDataAdp.setPeakLuminance(myPeakLumInStream);
             myDataAdp.setPixelRatio(getPixelRatio());
             myDataAdp.changePlane(0).initWrapper(aPlaneFrmt, myFrame.getPlane(0),
                                                  size_t(aDimsYUV.widthY), size_t(aDimsYUV.heightY), myFrame.getLineSize(0));
@@ -641,6 +714,9 @@ void StVideoQueue::prepareFrame(const StFormat theSrcFormat) {
 
         myDataAdp.setColorScale(aDimsYUV.isFullScale ? StImage::ImgScale_NvFull : StImage::ImgScale_NvMpeg);
         myDataAdp.setColorModel(StImage::ImgColor_YUV);
+        myDataAdp.setColorMatrix(myColorMatrixInStream);
+        myDataAdp.setColorTransfer(myColorTrcInStream);
+        myDataAdp.setPeakLuminance(myPeakLumInStream);
         myDataAdp.setPixelRatio(getPixelRatio());
         myDataAdp.changePlane(0).initWrapper(StImagePlane::ImgGray, myFrame.getPlane(0),
                                              size_t(aFrameSizeX), size_t(aFrameSizeY), myFrame.getLineSize(0));

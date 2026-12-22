@@ -73,6 +73,20 @@ class StImage {
         ImgScale_NvMpeg,  //!< YUV  8 bits per component Y   16..235;   U and V   16..240
     } ImgColorScale;
 
+    typedef enum tagImgColorMatrix {
+        ImgMatrix_Unknown,   //!< unspecified matrix (interpreted as BT.601 for compatibility with legacy behavior)
+        ImgMatrix_Bt601,     //!< ITU-R BT.601-6 matrix (SD content, e.g. SMPTE170M / BT.470bg)
+        ImgMatrix_Bt709,     //!< ITU-R BT.709 matrix (HD content)
+        ImgMatrix_Bt2020Ncl, //!< ITU-R BT.2020 non-constant luminance matrix (UHDR content)
+    } ImgColorMatrix;
+
+    typedef enum tagImgColorTransfer {
+        ImgTrc_Unknown,    //!< unspecified transfer function (interpreted as gamma 2.2)
+        ImgTrc_Gamma22,    //!< classic SDR gamma 2.2 transfer curve
+        ImgTrc_Pq,         //!< SMPTE ST 2084 (PQ) transfer curve of HDR10 content
+        ImgTrc_Hlg,        //!< ARIB STD-B67 (HLG) transfer curve of HDR content
+    } ImgColorTransfer;
+
     ST_CPPEXPORT static StString formatImgColorModel(ImgColorModel theColorModel);
     ST_LOCAL inline StString formatImgColorModel() const { return formatImgColorModel(myColorModel); }
 
@@ -181,6 +195,48 @@ class StImage {
      */
     ST_LOCAL void setColorScale(const ImgColorScale theColorScale) {
         myColorScale = theColorScale;
+    }
+
+    /**
+     * @return YUV->RGB conversion matrix of the stream (valid for YUV color models).
+     */
+    ST_LOCAL ImgColorMatrix getColorMatrix() const {
+        return myColorMatrix;
+    }
+
+    /**
+     * Setup YUV->RGB conversion matrix.
+     */
+    ST_LOCAL void setColorMatrix(const ImgColorMatrix theColorMatrix) {
+        myColorMatrix = theColorMatrix;
+    }
+
+    /**
+     * @return color transfer function (OETF/EOTF) of the stream.
+     */
+    ST_LOCAL ImgColorTransfer getColorTransfer() const {
+        return myColorTransfer;
+    }
+
+    /**
+     * Setup color transfer function (OETF/EOTF).
+     */
+    ST_LOCAL void setColorTransfer(const ImgColorTransfer theColorTransfer) {
+        myColorTransfer = theColorTransfer;
+    }
+
+    /**
+     * @return maximal luminance of HDR content in cd/m2 (nits), or 0 if unknown.
+     */
+    ST_LOCAL GLfloat getPeakLuminance() const {
+        return myPeakLum;
+    }
+
+    /**
+     * Setup maximal luminance of HDR content in cd/m2 (nits).
+     */
+    ST_LOCAL void setPeakLuminance(const GLfloat thePeakLum) {
+        myPeakLum = thePeakLum;
     }
 
     /**
@@ -336,6 +392,10 @@ class StImage {
 
     ImgColorModel myColorModel = ImgColor_RGB;  //!< color model (RGB/YUV...)
     ImgColorScale myColorScale = ImgScale_Full; //!< color scale (range)
+
+    ImgColorMatrix    myColorMatrix = ImgMatrix_Unknown;  //!< YUV->RGB conversion matrix
+    ImgColorTransfer  myColorTransfer = ImgTrc_Unknown;   //!< color transfer function
+    GLfloat           myPeakLum = 0.0f;                   //!< maximal luminance of HDR content in cd/m2 (nits) or 0 if unknown
 
     std::shared_ptr<StBufferCounter> myBufCounter; //!< reference counter for shared memory buffer
 
