@@ -71,7 +71,9 @@ jobs:
       uses: actions/upload-artifact@v6
       with:
         name: sview-${{ matrix.os }}-screenshots
-        path: ./sview-install/*.png
+        path: |
+          ./sview-install/*.png
+          ./sview-install/*.png.log
         if-no-files-found: error
 
   # build sView on Linux for Wayland
@@ -104,6 +106,8 @@ jobs:
       env:
         SVIEW_CONFIG: |
           set(ST_WINDOW_BACKEND wayland CACHE STRING "")
+          # Debug build - ST_DEBUG enables verbose ST_DEBUG_LOG output for CI diagnostics
+          set(CMAKE_BUILD_TYPE Debug CACHE STRING "")
           set(USE_OPENVR    ON CACHE BOOL "")
           set(USE_MONGOOSE  ON CACHE BOOL "")
           set(USE_UPDATER  OFF CACHE BOOL "")
@@ -179,7 +183,11 @@ jobs:
       uses: actions/upload-artifact@v6
       with:
         name: sview-wl-${{ matrix.os }}-screenshots
-        path: ./sview-install/*.png
+        path: |
+          ./sview-install/*.png
+          ./sview-install/*.png.log
+          weston-player.log
+          weston-viewer.log
         if-no-files-found: error
 
   # build sView on Linux with both Xlib and Wayland backends compiled in,
@@ -213,6 +221,8 @@ jobs:
       env:
         SVIEW_CONFIG: |
           set(ST_WINDOW_BACKEND both CACHE STRING "")
+          # Debug build - ST_DEBUG enables verbose ST_DEBUG_LOG output for CI diagnostics
+          set(CMAKE_BUILD_TYPE Debug CACHE STRING "")
           set(USE_OPENVR    ON CACHE BOOL "")
           set(USE_MONGOOSE  ON CACHE BOOL "")
           set(USE_UPDATER  OFF CACHE BOOL "")
@@ -306,7 +316,11 @@ jobs:
       uses: actions/upload-artifact@v6
       with:
         name: sview-wl-x11-${{ matrix.os }}-screenshots
-        path: ./sview-install/*.png
+        path: |
+          ./sview-install/*.png
+          ./sview-install/*.png.log
+          weston-player.log
+          weston-viewer.log
         if-no-files-found: error
 
   # build source package in Debian format for Ubuntu
