@@ -1421,6 +1421,8 @@ void StWindowImpl::wlRecreateSlaveSurface() {
     }
     mySlave.eglSurface = eglCreateWindowSurface(mySlave.hRC->getDisplay(), mySlave.hRC->getConfig(),
                                                 (EGLNativeWindowType )mySlave.hWlEglWindow.get(), NULL);
+    // restore bound OpenGL context
+    myMaster.hRC->makeCurrent(myMaster.eglSurface);
 }
 
 void StWindowImpl::wlResizeSurface(StWinHandles& theWin,
