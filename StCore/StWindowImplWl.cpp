@@ -979,34 +979,12 @@ bool StWindowImpl::wlCreate() {
             },
             .leave = [](void* theData, wl_keyboard* , uint32_t , wl_surface* ) {
                 StWindowImpl* aThis = (StWindowImpl* )theData;
+                aThis->wlKeyRepeatReset();
                 aThis->handleFocusLost();
             },
             .key = [](void* theData, wl_keyboard* , uint32_t , uint32_t theTime,
                       uint32_t theKey, uint32_t theState) {
-                StWindowImpl* aThis = (StWindowImpl* )theData;
-                // wl_keyboard.key values are evdev codes
-                // (the X11-style offset of 8 is added by clients before xkb lookups - see wl_keyboard.key spec)
-                const xkb_keycode_t aXkbKey = xkb_keycode_t(theKey) + 8;
-                const uint32_t      aEvdev  = theKey;
-                const StVirtKey aVk = stWlKeymapKey2Vk(aThis->myXkbCommon.Keymap, aThis->myXkbCommon.State, aXkbKey);
-                if (aVk == ST_VK_NULL) {
-                    return;
-                }
-                aThis->myStEvent.Key.Time = aThis->getEventTime(theTime);
-                aThis->myStEvent.Key.VKey = aVk;
-                if (theState == WL_KEYBOARD_KEY_STATE_PRESSED) {
-                    if (aThis->myXkbCommon.State != nullptr) {
-                        // character basing on the actual keyboard layout and modifiers
-                        aThis->myStEvent.Key.Char = xkb_state_key_get_utf32(aThis->myXkbCommon.State, aXkbKey);
-                    } else {
-                        const bool toShift = aThis->myKeysState.isKeyDown(ST_VK_SHIFT);
-                        aThis->myStEvent.Key.Char = stWlKey2Char(aEvdev, toShift);
-                    }
-                    aThis->postKeyDown(aThis->myStEvent);
-                } else {
-                    aThis->myStEvent.Key.Char = 0;
-                    aThis->postKeyUp(aThis->myStEvent);
-                }
+                ((StWindowImpl* )theData)->wlHandleKey(theTime, theKey, theState);
             },
             .modifiers = [](void* theData, wl_keyboard* , uint32_t ,
                             uint32_t theDepressed, uint32_t theLatched, uint32_t theLocked,
@@ -1018,7 +996,19 @@ bool StWindowImpl::wlCreate() {
                                           0, 0, theGroup);
                 }
             },
-            .repeat_info = [](void* , wl_keyboard* , int32_t , int32_t ) {},
+            .repeat_info = [](void* theData, wl_keyboard* , int32_t theRate, int32_t theDelay) {
+                StWindowImpl* aThis = (StWindowImpl* )theData;
+                // the compositor does not auto-repeat keys itself - the client is expected to synthesize repeats
+                ST_DEBUG_LOG("WL: keyboard repeat rate " + StString(theRate) + " Hz, delay " + StString(theDelay) + " ms");
+                aThis->myWlKeyRepeat.RateHz  = theRate;
+                aThis->myWlKeyRepeat.DelayMs = theDelay;
+                if (theRate <= 0) {
+                    aThis->wlKeyRepeatReset();
+                } else if (aThis->myWlKeyRepeat.IsHeld) {
+                    // a key is already held down - reschedule it with the new parameters
+                    aThis->myWlKeyRepeat.DueTime = aThis->getEventTime() + double(theDelay) * 0.001;
+                }
+            },
         };
         wl_keyboard_add_listener(myMaster.stWlDisplay->getWlKeyboard(), &aKeyboardListener, this);
     }
@@ -1741,6 +1731,7 @@ void StWindowImpl::wlProcessEvents() {
         myIsUpdated = false;
     }
     updateActiveState();
+    wlKeyRepeatTick();
     swapEventsBuffers();
 }
 
@@ -1833,6 +1824,9 @@ void StWindowImpl::wlParseKeymap(const uint32_t theFormat,
     }
     ::close(theFd);
 
+    // keymap has been replaced - the held key meaning might have changed
+    wlKeyRepeatReset();
+
     if (myXkbCommon.Context == nullptr) {
         myXkbCommon.Context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     }
@@ -1857,9 +1851,81 @@ void StWindowImpl::wlParseKeymap(const uint32_t theFormat,
 }
 
 void StWindowImpl::wlCloseKeyboard() {
+    wlKeyRepeatReset();
     if (myXkbCommon.State   != nullptr) { xkb_state_unref(myXkbCommon.State);     myXkbCommon.State   = nullptr; }
     if (myXkbCommon.Keymap  != nullptr) { xkb_keymap_unref(myXkbCommon.Keymap);   myXkbCommon.Keymap  = nullptr; }
     if (myXkbCommon.Context != nullptr) { xkb_context_unref(myXkbCommon.Context); myXkbCommon.Context = nullptr; }
+}
+
+void StWindowImpl::wlHandleKey(uint32_t theTime,
+                               uint32_t theKey,
+                               uint32_t theState) {
+    // wl_keyboard.key values are evdev codes
+    // (the X11-style offset of 8 is added by clients before xkb lookups - see wl_keyboard.key spec)
+    const xkb_keycode_t aXkbKey = xkb_keycode_t(theKey) + 8;
+    const uint32_t      aEvdev  = theKey;
+    const StVirtKey aVk = stWlKeymapKey2Vk(myXkbCommon.Keymap, myXkbCommon.State, aXkbKey);
+    if (aVk == ST_VK_NULL) {
+        return;
+    }
+    myStEvent.Key.Time = getEventTime(theTime);
+    myStEvent.Key.VKey = aVk;
+    if (theState == WL_KEYBOARD_KEY_STATE_PRESSED) {
+        if (myXkbCommon.State != nullptr) {
+            // character basing on the actual keyboard layout and modifiers
+            myStEvent.Key.Char = xkb_state_key_get_utf32(myXkbCommon.State, aXkbKey);
+        } else {
+            const bool toShift = myKeysState.isKeyDown(ST_VK_SHIFT);
+            myStEvent.Key.Char = stWlKey2Char(aEvdev, toShift);
+        }
+        postKeyDown(myStEvent);
+        wlKeyRepeatStart(aEvdev, aVk, myStEvent.Key.Char);
+    } else {
+        myStEvent.Key.Char = 0;
+        postKeyUp(myStEvent);
+        wlKeyRepeatStop(aEvdev);
+    }
+}
+
+void StWindowImpl::wlKeyRepeatStart(uint32_t  theEvdev,
+                                    StVirtKey theVKey,
+                                    uint32_t  theChar) {
+    if (myWlKeyRepeat.RateHz <= 0
+        || theVKey == ST_VK_SHIFT
+        || theVKey == ST_VK_CONTROL
+        || theVKey == ST_VK_MENU) {
+        return; // repeat is not configured by compositor or modifier key held down
+    }
+    myWlKeyRepeat.IsHeld  = true;
+    myWlKeyRepeat.Evdev   = theEvdev;
+    myWlKeyRepeat.VKey    = theVKey;
+    myWlKeyRepeat.Char    = theChar;
+    myWlKeyRepeat.DueTime = getEventTime() + double(myWlKeyRepeat.DelayMs) * 0.001;
+}
+
+void StWindowImpl::wlKeyRepeatStop(uint32_t theEvdev) {
+    if (myWlKeyRepeat.IsHeld && myWlKeyRepeat.Evdev == theEvdev) {
+        myWlKeyRepeat.IsHeld = false; // last pressed key wins
+    }
+}
+
+void StWindowImpl::wlKeyRepeatReset() {
+    myWlKeyRepeat.IsHeld = false;
+}
+
+void StWindowImpl::wlKeyRepeatTick() {
+    if (!myWlKeyRepeat.IsHeld) {
+        return;
+    }
+    const double aNow = getEventTime();
+    for (; myWlKeyRepeat.DueTime <= aNow; ) {
+        myWlKeyRepeat.DueTime += 1.0 / double(myWlKeyRepeat.RateHz);
+        myStEvent.Key.Time = aNow;
+        myStEvent.Key.VKey = myWlKeyRepeat.VKey;
+        myStEvent.Key.Char = myWlKeyRepeat.Char;
+        postKeyDown(myStEvent);
+        //ST_DEBUG_LOG("WL: key repeat VK=" + StString(int(myWlKeyRepeat.VKey)));
+    }
 }
 
 bool StWindowImpl::wlToClipboard(const StString& theText) {

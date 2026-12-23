@@ -172,6 +172,15 @@ class StWindowImpl {
                                 int32_t  theFd,
                                 uint32_t theSize);
     ST_LOCAL void wlCloseKeyboard();
+    ST_LOCAL void wlHandleKey(uint32_t theTime,
+                              uint32_t theKey,
+                              uint32_t theState);
+    ST_LOCAL void wlKeyRepeatStart(uint32_t  theEvdev,
+                                   StVirtKey theVKey,
+                                   uint32_t  theChar);
+    ST_LOCAL void wlKeyRepeatStop(uint32_t theEvdev);
+    ST_LOCAL void wlKeyRepeatReset();
+    ST_LOCAL void wlKeyRepeatTick();
     ST_LOCAL void wlHandleDrop();
     ST_LOCAL void wlCsdDrawFrame(StWinHandles& theWin,
                                  int           theContentW,
@@ -539,6 +548,17 @@ class StWindowImpl {
         struct xkb_keymap*  Keymap  = nullptr; //!< keyboard keymap parsed via xkbcommon
         struct xkb_state*   State   = nullptr; //!< keyboard state (modifiers, layout)
     } myXkbCommon;
+
+    //! Client-side keyboard repeat state (the Wayland compositor does not auto-repeat keys).
+    struct {
+        int32_t   RateHz  = 0;        //!< repeat rate in Hz received via wl_keyboard.repeat_info (<= 0 = repeat disabled)
+        int32_t   DelayMs = 0;        //!< repeat delay in milliseconds received via wl_keyboard.repeat_info
+        bool      IsHeld  = false;    //!< a repeatable key is currently held down
+        uint32_t  Evdev   = 0;        //!< evdev code of the held key
+        StVirtKey VKey    = ST_VK_NULL; //!< virtual key of the held key
+        uint32_t  Char    = 0;        //!< character generated for the held key press
+        double    DueTime = 0.0;      //!< UpTime (seconds) when the next repeated keydown should be posted
+    } myWlKeyRepeat;
 
     //@}
   #endif
