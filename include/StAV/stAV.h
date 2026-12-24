@@ -246,6 +246,14 @@ namespace stAV {
     };
 
     /**
+     * Check that frame/codec context uses JPEG (full) color range.
+     * Per-frame metadata (AVFrame::color_range) is preferred when set,
+     * as the more precise per-frame source; codec context is used as fallback.
+     */
+    ST_CPPEXPORT bool isColorRangeJpeg(const AVFrame*        theFrame,
+                                       const AVCodecContext* theCtx);
+
+    /**
      * Auxiliary function to check that frame is in one of the YUV planar pixel format.
      * @return true if AVPixelFormat is planar YUV
      */

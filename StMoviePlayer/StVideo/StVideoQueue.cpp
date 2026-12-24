@@ -676,8 +676,7 @@ void StVideoQueue::prepareFrame(const StFormat theSrcFormat) {
         }
 
         StImagePlane::ImgFormat aPlaneFrmt = StImagePlane::ImgGray;
-        if(myCodecCtx->color_range == AVCOL_RANGE_JPEG) {
-            // there no color range information in the AVframe (yet)
+        if(stAV::isColorRangeJpeg(myFrame.Frame, myCodecCtx)) {
             aDimsYUV.isFullScale = true;
         }
         myDataAdp.setColorScale(aDimsYUV.isFullScale ? StImage::ImgScale_Full : StImage::ImgScale_Mpeg);
@@ -714,8 +713,7 @@ void StVideoQueue::prepareFrame(const StFormat theSrcFormat) {
         }
     } else if(aPixFmt == stAV::PIX_FMT::NV12) {
         aDimsYUV.isFullScale = false;
-        if(myCodecCtx->color_range == AVCOL_RANGE_JPEG) {
-            // there no color range information in the AVframe (yet)
+        if(stAV::isColorRangeJpeg(myFrame.Frame, myCodecCtx)) {
             aDimsYUV.isFullScale = true;
         }
 

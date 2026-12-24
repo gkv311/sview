@@ -236,6 +236,14 @@ bool stAV::init(int theLogLevel) {
     return isFFmpegInitiailed;
 }
 
+bool stAV::isColorRangeJpeg(const AVFrame*        theFrame,
+                            const AVCodecContext* theCtx) {
+    if(theFrame != NULL && theFrame->color_range != AVCOL_RANGE_UNSPECIFIED) {
+        return theFrame->color_range == AVCOL_RANGE_JPEG;
+    }
+    return theCtx != NULL && theCtx->color_range == AVCOL_RANGE_JPEG;
+}
+
 bool stAV::isFormatYUVPlanar(const AVCodecContext* theCtx) {
     return theCtx->pix_fmt == stAV::PIX_FMT::YUV420P
         || theCtx->pix_fmt == stAV::PIX_FMT::YUVA420P

@@ -575,7 +575,7 @@ bool StAVImage::loadExtra(const StString& theFilePath,
             }
         }
     } else if(stAV::isFormatYUVPlanar(myCodecCtx, aDimsYUV) && !theIsOnlyRGB) {
-        if(myCodecCtx->color_range == AVCOL_RANGE_JPEG) {
+        if(stAV::isColorRangeJpeg(myFrame.Frame, myCodecCtx)) {
             aDimsYUV.isFullScale = true;
         }
 
