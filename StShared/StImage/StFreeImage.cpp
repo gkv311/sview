@@ -6,6 +6,7 @@
 
 #include <StImage/StFreeImage.h>
 
+#include <StImage/StColorSpace.h>
 #include <StLibrary.h>
 #include <StStrings/StLogger.h>
 #include <StThreads/StMutex.h>
@@ -113,6 +114,13 @@ typedef FREE_IMAGE_COLOR_TYPE (FIAPIENTRY *FreeImage_GetColorType_t)(FIBITMAP* d
 typedef FIMEMORY* (FIAPIENTRY *FreeImage_OpenMemory_t)(uint8_t* data, int32_t size_in_bytes);
 typedef void      (FIAPIENTRY *FreeImage_CloseMemory_t)(FIMEMORY* stream);
 typedef FIBITMAP* (FIAPIENTRY *FreeImage_LoadFromMemory_t)(FREE_IMAGE_FORMAT fif, FIMEMORY* stream, int flags);
+// ICC profile accessor
+typedef struct tagFIICCPROFILE {
+    unsigned short flags; //!< error control flags
+    unsigned int   size;  //!< profile's size in bytes
+    uint8_t*       data;  //!< profile's data
+} FIICCPROFILE;
+typedef FIICCPROFILE* (FIAPIENTRY *FreeImage_GetICCProfile_t)(FIBITMAP* dib);
 
 namespace {
 
@@ -137,6 +145,8 @@ namespace {
     static FreeImage_OpenMemory_t     FreeImage_OpenMemory = NULL;
     static FreeImage_CloseMemory_t    FreeImage_CloseMemory = NULL;
     static FreeImage_LoadFromMemory_t FreeImage_LoadFromMemory = NULL;
+    // ICC profile accessor
+    static FreeImage_GetICCProfile_t  FreeImage_GetICCProfile = NULL;
 
 
     static bool initOnce() {
@@ -186,6 +196,8 @@ namespace {
         || !stLibFI("FreeImage_OpenMemory",          FreeImage_OpenMemory)
         || !stLibFI("FreeImage_CloseMemory",         FreeImage_CloseMemory)
         || !stLibFI("FreeImage_LoadFromMemory",      FreeImage_LoadFromMemory)
+        // ICC profile accessor
+        || !stLibFI("FreeImage_GetICCProfile",       FreeImage_GetICCProfile)
         ) {
             // wrong library...
             stLibFI.close();
@@ -389,6 +401,12 @@ bool StFreeImage::loadExtra(const StString& theFilePath,
                                FreeImage_GetPitch(myDIB));
     // FreeImage data always bottom-up...
     changePlane(0).setTopDown(false);
+
+    // embedded ICC profile (JPEG APP2 / PNG iCCP) describes the source gamut
+    const FIICCPROFILE* anIccProfile = FreeImage_GetICCProfile(myDIB);
+    if(anIccProfile != NULL && anIccProfile->size > 0 && anIccProfile->data != NULL) {
+        setColorPrimaries(StColorSpace::detectIccPrimaries(anIccProfile->data, size_t(anIccProfile->size)));
+    }
 
     // set debug information
     StString aDummy, aFileName;

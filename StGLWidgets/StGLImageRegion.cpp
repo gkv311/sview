@@ -791,12 +791,34 @@ void StGLImageRegion::setupYuvColorParams(StGLContext&             theCtx,
     }
 }
 
-void StGLImageRegion::setupOutGamut(StGLContext& theCtx) {
-    if(myOutGamut == StGLImageProgram::FragOutGamut_Off) {
-        return;
+StGLImageProgram::FragOutGamut StGLImageRegion::getOutGamutFor(const StGLFrameTextures& theTextures) const {
+    if(theTextures.getColorPrimaries() == StImage::ImgPrimaries_DisplayP3) {
+        // P3 content: passthrough to the P3 drawable, compress into the sRGB drawable
+        return myOutGamut == StGLImageProgram::FragOutGamut_P3
+             ? StGLImageProgram::FragOutGamut_Off
+             : StGLImageProgram::FragOutGamut_P3;
     }
+    return myOutGamut;
+}
+
+void StGLImageRegion::setupOutGamut(StGLContext&             theCtx,
+                                    const StGLFrameTextures& theTextures) {
+    const bool isP3In = theTextures.getColorPrimaries() == StImage::ImgPrimaries_DisplayP3;
     StVec3<double> aRowR, aRowG, aRowB;
-    StColorSpace::getSrgbToP3Matrix(aRowR, aRowG, aRowB);
+    if(isP3In) {
+        if(myOutGamut == StGLImageProgram::FragOutGamut_P3) {
+            // P3 content is passed through to the P3 drawable without re-conversion
+            return;
+        }
+        // P3 content is compressed into the sRGB drawable
+        StColorSpace::getP3ToSrgbMatrix(aRowR, aRowG, aRowB);
+    } else {
+        if(myOutGamut == StGLImageProgram::FragOutGamut_Off) {
+            return;
+        }
+        // sRGB content is expanded into the P3 drawable
+        StColorSpace::getSrgbToP3Matrix(aRowR, aRowG, aRowB);
+    }
     myProgram.setOutGamutMatrix(theCtx,
                                 StGLVec3(GLfloat(aRowR.r()), GLfloat(aRowR.g()), GLfloat(aRowR.b())),
                                 StGLVec3(GLfloat(aRowG.r()), GLfloat(aRowG.g()), GLfloat(aRowG.b())),
@@ -981,6 +1003,9 @@ void StGLImageRegion::stglDrawView(unsigned int theView) {
     } else if(aViewMode == StViewSurface_Cubemap || aViewMode == StViewSurface_CubemapEAC) {
         aViewMode = StViewSurface_Plain;
     }
+
+    // output stage combines the source gamut with the drawable colorspace
+    const StGLImageProgram::FragOutGamut anOutGamut = getOutGamutFor(aTextures);
 
     // setup scissor box
     StGLBoxPx aScissorBox;
@@ -1179,7 +1204,7 @@ void StGLImageRegion::stglDrawView(unsigned int theView) {
 
             if(myProgram.init(aCtx, aTextures.getColorModel(), aTextures.getColorScale(), aColorGetter,
                               StGLImageProgram::FragTexEAC_Off, aTextures.getColorMatrix(),
-                              aTextures.getColorTransfer(), myOutGamut)) {
+                              aTextures.getColorTransfer(), anOutGamut)) {
                 myProgram.getActiveProgram()->use(aCtx);
 
                 // setup data rectangle in the texture
@@ -1189,7 +1214,7 @@ void StGLImageRegion::stglDrawView(unsigned int theView) {
                 myProgram.setTextureADataSize   (aCtx, aClampA);
                 myProgram.setHdrMaxLuminance    (aCtx, aTextures.getPeakLuminance());
                 setupYuvColorParams             (aCtx, aTextures);
-                setupOutGamut                   (aCtx);
+                setupOutGamut                   (aCtx, aTextures);
 
                 StGLMatrix anOrthoMat;
                 anOrthoMat.initOrtho(StGLVolume(-aRectRatio * aFrustrumL, aRectRatio * aFrustrumR,
@@ -1241,7 +1266,7 @@ void StGLImageRegion::stglDrawView(unsigned int theView) {
                                StGLImageProgram::FragGetColor_Cubemap,
                                aViewMode == StViewSurface_CubemapEAC ? StGLImageProgram::FragTexEAC_On : StGLImageProgram::FragTexEAC_Off,
                                aTextures.getColorMatrix(),
-                               aTextures.getColorTransfer(), myOutGamut)) {
+                               aTextures.getColorTransfer(), anOutGamut)) {
                 break;
             }
 
@@ -1254,7 +1279,7 @@ void StGLImageRegion::stglDrawView(unsigned int theView) {
             myProgram.setTextureADataSize   (aCtx, aClampA);
             myProgram.setHdrMaxLuminance    (aCtx, aTextures.getPeakLuminance());
             setupYuvColorParams             (aCtx, aTextures);
-            setupOutGamut                   (aCtx);
+            setupOutGamut                   (aCtx, aTextures);
             myProgram.setCubeTextureFlipZ   (aCtx, aParams->ToFlipCubeZ);
 
             const float aScale = aParams->ScaleFactor;
@@ -1299,7 +1324,7 @@ void StGLImageRegion::stglDrawView(unsigned int theView) {
         case StViewSurface_Sphere: {
             if(!myProgram.init(aCtx, aTextures.getColorModel(), aTextures.getColorScale(), aColorGetter,
                                StGLImageProgram::FragTexEAC_Off, aTextures.getColorMatrix(),
-                               aTextures.getColorTransfer(), myOutGamut)) {
+                               aTextures.getColorTransfer(), anOutGamut)) {
                 break;
             }
 
@@ -1351,7 +1376,7 @@ void StGLImageRegion::stglDrawView(unsigned int theView) {
             myProgram.setTextureADataSize   (aCtx, aClampA);
             myProgram.setHdrMaxLuminance    (aCtx, aTextures.getPeakLuminance());
             setupYuvColorParams             (aCtx, aTextures);
-            setupOutGamut                   (aCtx);
+            setupOutGamut                   (aCtx, aTextures);
 
             myProgram.getActiveProgram()->setModelMat(aCtx, aModelMat);
             if(myProjCam.isCustomProjection()) {

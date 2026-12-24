@@ -123,6 +123,14 @@ class StGLFrameTextures : public StGLResource {
         myImgTransfer = theColorTransfer;
     }
 
+    ST_LOCAL StImage::ImgColorPrimaries getColorPrimaries() const {
+        return myImgPrimaries;
+    }
+
+    ST_LOCAL void setColorPrimaries(const StImage::ImgColorPrimaries theColorPrimaries) {
+        myImgPrimaries = theColorPrimaries;
+    }
+
     ST_LOCAL GLfloat getPeakLuminance() const {
         return myPeakLum;
     }
@@ -219,6 +227,7 @@ class StGLFrameTextures : public StGLResource {
     StImage::ImgColorScale myImgScale = StImage::ImgScale_Full; //!< color scale
     StImage::ImgColorMatrix   myImgMatrix   = StImage::ImgMatrix_Unknown; //!< YUV->RGB conversion matrix
     StImage::ImgColorTransfer myImgTransfer = StImage::ImgTrc_Unknown;    //!< color transfer function
+    StImage::ImgColorPrimaries myImgPrimaries = StImage::ImgPrimaries_Unknown; //!< color primaries (gamut)
     GLfloat                   myPeakLum     = 0.0f; //!< maximal content luminance in cd/m2 (nits), or 0 if unknown
 
 };

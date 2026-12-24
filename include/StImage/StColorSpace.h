@@ -12,6 +12,7 @@
 #include <StTemplates/StVec3.h>
 
 #include <cmath>
+#include <cstdint>
 
 /**
  * ITU-R luma weights defining a YUV <-> RGB conversion matrix.
@@ -193,6 +194,210 @@ class StColorSpace {
      * Fallback peak luminance (cd/m2) when the display peak is unknown.
      */
     ST_LOCAL static double hdrDefaultPeak() { return 1000.0; }
+
+        public: //! @name ICC profile classification
+
+    /**
+     * Read a big-endian 32-bit unsigned value from the ICC profile.
+     */
+    ST_LOCAL static uint32_t iccReadBE32(const uint8_t* thePtr) {
+        return (uint32_t(thePtr[0]) << 24) | (uint32_t(thePtr[1]) << 16)
+             | (uint32_t(thePtr[2]) <<  8) |  uint32_t(thePtr[3]);
+    }
+
+    /**
+     * Read an s15Fixed16 value of the ICC XYZType element.
+     */
+    ST_LOCAL static double iccS15Fixed16(const uint8_t* thePtr) {
+        return double(int32_t(iccReadBE32(thePtr))) / 65536.0;
+    }
+
+    /**
+     * Case-insensitive search of "Display P3" within an 8-bit string (ASCII or UTF-16BE lowered).
+     */
+    ST_LOCAL static bool iccTextContainsP3(const char* theStr,
+                                           size_t      theLen) {
+        const char THE_PATTERN[] = "display p3";
+        const size_t A_PATTERN_LEN = 10;
+        if(theLen < A_PATTERN_LEN) {
+            return false;
+        }
+        for(size_t anIter = 0; anIter + A_PATTERN_LEN <= theLen; ++anIter) {
+            size_t aMatch = 0;
+            for(; aMatch < A_PATTERN_LEN; ++aMatch) {
+                char aChar = theStr[anIter + aMatch];
+                if(aChar >= 'A' && aChar <= 'Z') {
+                    aChar = char(aChar - 'A' + 'a');
+                }
+                if(aChar != THE_PATTERN[aMatch]) {
+                    break;
+                }
+            }
+            if(aMatch == A_PATTERN_LEN) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Profile description of ICC v4 ('mluc') tag - UTF-16BE strings.
+     */
+    ST_LOCAL static bool iccMlucContainsP3(const uint8_t* theElem,
+                                           size_t         theLen) {
+        if(theLen < 16) {
+            return false;
+        }
+        const uint32_t aNbRecords = iccReadBE32(theElem + 8);
+        const uint32_t aRecSize   = iccReadBE32(theElem + 12);
+        if(aNbRecords < 1 || aRecSize < 12 || 16 + aRecSize > theLen) {
+            return false;
+        }
+        const uint32_t aStrLen = iccReadBE32(theElem + 16 + 4);
+        const uint32_t aStrOff = iccReadBE32(theElem + 16 + 8);
+        if(aStrLen < 2 || size_t(aStrOff) + size_t(aStrLen) > theLen) {
+            return false;
+        }
+        char aText[128];
+        size_t aNbChars = 0;
+        for(uint32_t anIter = 0; anIter + 1 < aStrLen && aNbChars + 1 < sizeof(aText); anIter += 2) {
+            aText[aNbChars++] = char(theElem[aStrOff + anIter + 1]);
+        }
+        aText[aNbChars] = '\0';
+        return iccTextContainsP3(aText, aNbChars);
+    }
+
+    /**
+     * Profile description of ICC v2 ('desc') tag - ASCII string.
+     */
+    ST_LOCAL static bool iccDescContainsP3(const uint8_t* theElem,
+                                           size_t         theLen) {
+        if(theLen < 12) {
+            return false;
+        }
+        const uint32_t aStrLen = iccReadBE32(theElem + 8);
+        if(aStrLen == 0 || 12 + aStrLen > theLen) {
+            return false;
+        }
+        return iccTextContainsP3((const char* )theElem + 12, aStrLen);
+    }
+
+    /**
+     * Match measured channel chromaticities against the expected ones
+     * within a tolerance (profiles store primaries exactly, tolerance
+     * absorbs hand-calibrated profiles).
+     */
+    ST_LOCAL static bool iccMatchPrimaries(const double theMeasured[3][2],
+                                           const double theExpected[3][2]) {
+        const double THE_TOL = 0.002;
+        for(int aChIter = 0; aChIter < 3; ++aChIter) {
+            if(std::abs(theMeasured[aChIter][0] - theExpected[aChIter][0]) > THE_TOL
+            || std::abs(theMeasured[aChIter][1] - theExpected[aChIter][1]) > THE_TOL) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Classify the embedded ICC profile (JPEG APP2 / PNG iCCP payload) into
+     * image primaries. The profile description ("Display P3") is trusted first,
+     * then the rXYZ/gXYZ/bXYZ primaries are matched (P3: R 0.680,0.320
+     * G 0.265,0.690 B 0.150,0.060; sRGB: R 0.640,0.330 G 0.300,0.600
+     * B 0.150,0.060). White point is ignored (DCI-P3 D63 profiles share the
+     * P3 primaries) and the transfer function is not checked (SDR rendering
+     * pipeline), so PQ-tagged P3 profiles are classified by gamut only.
+     */
+    ST_LOCAL static StImage::ImgColorPrimaries detectIccPrimaries(const uint8_t* theData,
+                                                                  size_t         theSize) {
+        // 128-byte header + 4-byte tag table count
+        const size_t THE_MIN_SIZE = 132;
+        if(theData == NULL || theSize < THE_MIN_SIZE) {
+            return StImage::ImgPrimaries_Unknown;
+        }
+        // 'acsp' signature at header offset 36
+        if(iccReadBE32(theData + 36) != 0x61637370) {
+            return StImage::ImgPrimaries_Unknown;
+        }
+        const uint32_t SIG_rXYZ = 0x7258595A;
+        const uint32_t SIG_gXYZ = 0x6758595A;
+        const uint32_t SIG_bXYZ = 0x6258595A;
+        const uint32_t SIG_XYZ  = 0x58595A20; // 'XYZ ' XYZType element
+        const uint32_t SIG_desc = 0x64657363; // 'desc' description element (ICC v2)
+        const uint32_t SIG_mluc = 0x6D6C7563; // 'mluc' multi-language description element (ICC v4)
+
+        const double THE_P3_PRIMARIES[3][2]   = {{0.680, 0.320}, {0.265, 0.690}, {0.150, 0.060}};
+        const double THE_SRGB_PRIMARIES[3][2] = {{0.640, 0.330}, {0.300, 0.600}, {0.150, 0.060}};
+
+        double   aChroma[3][2];
+        bool     aHasChroma[3] = {false, false, false};
+        const uint8_t* aDescElem = NULL;
+        size_t   aDescLen = 0;
+        const uint8_t* aMlucElem = NULL;
+        size_t   aMlucLen = 0;
+
+        const uint32_t aNbTags = iccReadBE32(theData + 128);
+        for(uint32_t aTagIter = 0; aTagIter < aNbTags; ++aTagIter) {
+            const size_t aTabOff = 132 + size_t(aTagIter) * 12;
+            if(aTabOff + 12 > theSize) {
+                break;
+            }
+            const uint32_t aTagSig = iccReadBE32(theData + aTabOff);
+            const uint32_t aTagPos = iccReadBE32(theData + aTabOff + 4);
+            const uint32_t aTagLen = iccReadBE32(theData + aTabOff + 8);
+            if(aTagLen < 8 || size_t(aTagPos) + size_t(aTagLen) > theSize) {
+                continue;
+            }
+            const uint8_t* aTagData = theData + aTagPos;
+            const uint32_t anElemSig = iccReadBE32(aTagData);
+            if(anElemSig == SIG_XYZ) {
+                if(aTagSig != SIG_rXYZ && aTagSig != SIG_gXYZ && aTagSig != SIG_bXYZ) {
+                    continue;
+                }
+                if(aTagLen < 20) {
+                    continue;
+                }
+                const int aChIdx = aTagSig == SIG_rXYZ ? 0 : (aTagSig == SIG_gXYZ ? 1 : 2);
+                const double aX = iccS15Fixed16(aTagData +  8);
+                const double aY = iccS15Fixed16(aTagData + 12);
+                const double aZ = iccS15Fixed16(aTagData + 16);
+                const double aSum = aX + aY + aZ;
+                if(std::abs(aSum) < 1e-6) {
+                    continue;
+                }
+                aChroma[aChIdx][0] = aX / aSum;
+                aChroma[aChIdx][1] = aY / aSum;
+                aHasChroma[aChIdx] = true;
+            } else if(anElemSig == SIG_desc) {
+                if(aDescElem == NULL) {
+                    aDescElem = aTagData;
+                    aDescLen  = aTagLen;
+                }
+            } else if(anElemSig == SIG_mluc) {
+                if(aMlucElem == NULL) {
+                    aMlucElem = aTagData;
+                    aMlucLen  = aTagLen;
+                }
+            }
+        }
+
+        // profile branding is the decisive check
+        if(aMlucElem != NULL && iccMlucContainsP3(aMlucElem, aMlucLen)) {
+            return StImage::ImgPrimaries_DisplayP3;
+        }
+        if(aDescElem != NULL && iccDescContainsP3(aDescElem, aDescLen)) {
+            return StImage::ImgPrimaries_DisplayP3;
+        }
+        if(aHasChroma[0] && aHasChroma[1] && aHasChroma[2]) {
+            if(iccMatchPrimaries(aChroma, THE_P3_PRIMARIES)) {
+                return StImage::ImgPrimaries_DisplayP3;
+            }
+            if(iccMatchPrimaries(aChroma, THE_SRGB_PRIMARIES)) {
+                return StImage::ImgPrimaries_Srgb;
+            }
+        }
+        return StImage::ImgPrimaries_Unknown;
+    }
 
         public: //! @name CPU reference of the GLSL conversion chains
 

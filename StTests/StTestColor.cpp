@@ -34,6 +34,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <vector>
 
 namespace {
@@ -164,6 +165,171 @@ namespace {
         }
         st::cout << stostream_text("OK, max deviation ") << aMaxDev << stostream_text("\n");
         return true;
+    }
+
+    //! Big-endian 32-bit append helper.
+    void putBE32(std::vector<uint8_t>& theBuf,
+                 const uint32_t        theVal) {
+        theBuf.push_back(uint8_t(theVal >> 24));
+        theBuf.push_back(uint8_t(theVal >> 16));
+        theBuf.push_back(uint8_t(theVal >>  8));
+        theBuf.push_back(uint8_t(theVal));
+    }
+
+    //! Overwrite a 32-bit BE value in place.
+    void setBE32(std::vector<uint8_t>& theBuf,
+                 const size_t          theOffset,
+                 const uint32_t        theVal) {
+        theBuf[theOffset]     = uint8_t(theVal >> 24);
+        theBuf[theOffset + 1] = uint8_t(theVal >> 16);
+        theBuf[theOffset + 2] = uint8_t(theVal >>  8);
+        theBuf[theOffset + 3] = uint8_t(theVal);
+    }
+
+    //! Append XYZType element ('XYZ ' + s15Fixed16 XYZ) of the given channel chromaticity.
+    void putXyzType(std::vector<uint8_t>& theBuf,
+                    const double          theChromaX,
+                    const double          theChromaY) {
+        const double aY = 0.2;
+        const double aX = theChromaX * aY / theChromaY;
+        const double aZ = (1.0 - theChromaX - theChromaY) * aY / theChromaY;
+        const uint8_t AN_SIG[4] = {'X', 'Y', 'Z', ' '};
+        theBuf.insert(theBuf.end(), AN_SIG, AN_SIG + 4);
+        putBE32(theBuf, 0);
+        putBE32(theBuf, uint32_t(int32_t(aX * 65536.0 + 0.5)));
+        putBE32(theBuf, uint32_t(int32_t(aY * 65536.0 + 0.5)));
+        putBE32(theBuf, uint32_t(int32_t(aZ * 65536.0 + 0.5)));
+    }
+
+    //! Append an ICC tag table entry (signature + offset + size).
+    void putTag(std::vector<uint8_t>& theBuf,
+                const char*           theSig,
+                const uint32_t        theOffset,
+                const uint32_t        theSize) {
+        putBE32(theBuf, (uint32_t(theSig[0]) << 24) | (uint32_t(theSig[1]) << 16)
+                      | (uint32_t(theSig[2]) << 8)  |  uint32_t(theSig[3]));
+        putBE32(theBuf, theOffset);
+        putBE32(theBuf, theSize);
+    }
+
+    //! Assemble a minimal ICC profile: 'acsp' header + optional rXYZ/gXYZ/bXYZ
+    //! primaries + optional 'desc' description element (ASCII v2 or UTF-16BE mluc v4).
+    std::vector<uint8_t> makeIccProfile(const double thePrimaries[3][2], // NULL = no XYZ tags
+                                        const char*  theDescText,        // NULL = no description
+                                        const bool   theIsMluc) {
+        std::vector<uint8_t> aProf(128, 0);
+        const uint8_t AN_ACSP[4] = {'a', 'c', 's', 'p'};
+        std::copy(AN_ACSP, AN_ACSP + 4, aProf.begin() + 36);
+
+        const uint32_t aNbTags = uint32_t((thePrimaries != NULL ? 3 : 0) + (theDescText != NULL ? 1 : 0));
+        putBE32(aProf, aNbTags);
+
+        std::vector<uint8_t>  anElemData;
+        std::vector<uint32_t> anElemSizes;
+        if(thePrimaries != NULL) {
+            for(int aChIter = 0; aChIter < 3; ++aChIter) {
+                const size_t aBefore = anElemData.size();
+                putXyzType(anElemData, thePrimaries[aChIter][0], thePrimaries[aChIter][1]);
+                anElemSizes.push_back(uint32_t(anElemData.size() - aBefore));
+            }
+        }
+        if(theDescText != NULL) {
+            const size_t aTextLen = std::strlen(theDescText);
+            const size_t aBefore = anElemData.size();
+            if(theIsMluc) {
+                const uint8_t AN_MLUC[4] = {'m', 'l', 'u', 'c'};
+                anElemData.insert(anElemData.end(), AN_MLUC, AN_MLUC + 4);
+                putBE32(anElemData, 0);
+                putBE32(anElemData, 1);      // record count
+                putBE32(anElemData, 12);     // record size
+                putBE32(anElemData, uint32_t('e') << 24 | uint32_t('n') << 16); // 'en' language
+                putBE32(anElemData, uint32_t(aTextLen) * 2);
+                putBE32(anElemData, 28);     // string offset within element
+                for(size_t k = 0; k < aTextLen; ++k) {
+                    anElemData.push_back(0); // UTF-16BE
+                    anElemData.push_back(uint8_t(theDescText[k]));
+                }
+            } else {
+                const uint8_t AN_DESC[4] = {'d', 'e', 's', 'c'};
+                anElemData.insert(anElemData.end(), AN_DESC, AN_DESC + 4);
+                putBE32(anElemData, 0);
+                putBE32(anElemData, uint32_t(aTextLen) + 1);
+                for(size_t k = 0; k < aTextLen; ++k) {
+                    anElemData.push_back(uint8_t(theDescText[k]));
+                }
+                anElemData.push_back(0);
+            }
+            anElemSizes.push_back(uint32_t(anElemData.size() - aBefore));
+        }
+
+        uint32_t anElemOffset = uint32_t(128 + 4 + aNbTags * 12);
+        if(thePrimaries != NULL) {
+            static const char* THE_CH_SIGS[3] = {"rXYZ", "gXYZ", "bXYZ"};
+            for(int aChIter = 0; aChIter < 3; ++aChIter) {
+                putTag(aProf, THE_CH_SIGS[aChIter], anElemOffset, anElemSizes[size_t(aChIter)]);
+                anElemOffset += anElemSizes[size_t(aChIter)];
+            }
+        }
+        if(theDescText != NULL) {
+            putTag(aProf, "desc", anElemOffset, anElemSizes[thePrimaries != NULL ? 3 : 0]);
+            anElemOffset += anElemSizes[thePrimaries != NULL ? 3 : 0];
+        }
+        aProf.insert(aProf.end(), anElemData.begin(), anElemData.end());
+        return aProf;
+    }
+
+    //! CPU-only check of the ICC profile classification (StColorSpace::detectIccPrimaries):
+    //! primaries matching, profile description branding and malformed inputs.
+    bool testIccPrimaries() {
+        static const double THE_P3_PRIMARIES[3][2]   = {{0.680, 0.320}, {0.265, 0.690}, {0.150, 0.060}};
+        static const double THE_SRGB_PRIMARIES[3][2] = {{0.640, 0.330}, {0.300, 0.600}, {0.150, 0.060}};
+        static const double THE_BT2020_PRIMARIES[3][2] = {{0.708, 0.292}, {0.170, 0.797}, {0.131, 0.046}};
+        static const double THE_OFF_PRIMARIES[3][2]  = {{0.642, 0.330}, {0.302, 0.602}, {0.150, 0.060}}; // sRGB + 0.002 (out of tolerance)
+
+        bool aRes = true;
+        struct Case { const char* myTitle; std::vector<uint8_t> myProfile; StImage::ImgColorPrimaries myExpect; };
+        std::vector<Case> aCases;
+        aCases.push_back(Case{"xyz primaries P3",        makeIccProfile(THE_P3_PRIMARIES, NULL, false),          StImage::ImgPrimaries_DisplayP3});
+        aCases.push_back(Case{"xyz primaries sRGB",      makeIccProfile(THE_SRGB_PRIMARIES, NULL, false),        StImage::ImgPrimaries_Srgb});
+        aCases.push_back(Case{"xyz primaries BT.2020",   makeIccProfile(THE_BT2020_PRIMARIES, NULL, false),      StImage::ImgPrimaries_Unknown});
+        aCases.push_back(Case{"xyz primaries off sRGB",  makeIccProfile(THE_OFF_PRIMARIES, NULL, false),         StImage::ImgPrimaries_Unknown});
+        aCases.push_back(Case{"desc v2 'Display P3'",    makeIccProfile(NULL, "Display P3", false),              StImage::ImgPrimaries_DisplayP3});
+        aCases.push_back(Case{"mluc v4 'Display P3'",    makeIccProfile(NULL, "Display P3", true),               StImage::ImgPrimaries_DisplayP3});
+        aCases.push_back(Case{"mluc 'Display P3' + sRGB primaries", makeIccProfile(THE_SRGB_PRIMARIES, "Display P3", true), StImage::ImgPrimaries_DisplayP3});
+        aCases.push_back(Case{"desc 'sRGB IEC61966-2.1'", makeIccProfile(NULL, "sRGB IEC61966-2.1", false),      StImage::ImgPrimaries_Unknown});
+        {
+            std::vector<uint8_t> aNoAcsp = makeIccProfile(THE_P3_PRIMARIES, NULL, false);
+            aNoAcsp[36] = 'X';
+            aCases.push_back(Case{"no 'acsp' signature", aNoAcsp, StImage::ImgPrimaries_Unknown});
+        }
+        aCases.push_back(Case{"truncated", std::vector<uint8_t>(64, 0), StImage::ImgPrimaries_Unknown});
+        {
+            // profile with one XYZ tag pointing at a non-XYZ element
+            std::vector<uint8_t> aBrokenTag = makeIccProfile(THE_P3_PRIMARIES, NULL, false);
+            setBE32(aBrokenTag, 132 + 4, 0); // rXYZ tag offset -> 0 ('acsp' bytes) - not an XYZ element
+            aCases.push_back(Case{"broken rXYZ offset", aBrokenTag, StImage::ImgPrimaries_Unknown});
+        }
+        {
+            std::vector<uint8_t> aTagFlood = makeIccProfile(NULL, "Display P3", true);
+            setBE32(aTagFlood, 128, 10000); // huge tag count reading beyond profile
+            aCases.push_back(Case{"tag table overflow", aTagFlood, StImage::ImgPrimaries_DisplayP3});
+        }
+
+        for(size_t aCaseIter = 0; aCaseIter < aCases.size(); ++aCaseIter) {
+            const Case& aCase = aCases[aCaseIter];
+            const StImage::ImgColorPrimaries aGot = StColorSpace::detectIccPrimaries(!aCase.myProfile.empty()
+                                                                                        ? &aCase.myProfile[0] : NULL,
+                                                                                    aCase.myProfile.size());
+            if(aGot != aCase.myExpect) {
+                st::cout << stostream_text("  [") << aCase.myTitle << stostream_text("] expected ")
+                         << int(aCase.myExpect) << stostream_text(", got ") << int(aGot) << stostream_text("\n");
+                aRes = false;
+            }
+        }
+        if(aRes) {
+            st::cout << stostream_text("OK, ") << aCases.size() << stostream_text(" cases\n");
+        }
+        return aRes;
     }
 
     //! Run single conversion workflow: fill pattern textures, render through GLSL program,
@@ -444,6 +610,12 @@ void StTestColor::perform() {
     // CPU-only check of the sRGB <-> Display P3 gamut matrices
     st::cout << stostream_text("sRGB <-> Display P3 gamut round-trip... ");
     if(!testGamutSrgbP3()) {
+        ++aNbFailedRuns;
+    }
+
+    // CPU-only check of the ICC profile classification (Display P3 detection)
+    st::cout << stostream_text("ICC primaries classification... ");
+    if(!testIccPrimaries()) {
         ++aNbFailedRuns;
     }
 

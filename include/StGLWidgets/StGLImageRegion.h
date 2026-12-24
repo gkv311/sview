@@ -352,7 +352,15 @@ class StGLImageRegion : public StGLWidget {
     ST_LOCAL void setupYuvColorParams(StGLContext&            theCtx,
                                       const StGLFrameTextures& theTextures);
 
-    ST_LOCAL void setupOutGamut(StGLContext& theCtx);
+    /**
+     * Combine the source gamut with the drawable colorspace:
+     * P3 content passes through the P3 drawable and is compressed
+     * into the sRGB drawable; sRGB content is expanded into the P3 drawable.
+     */
+    ST_LOCAL StGLImageProgram::FragOutGamut getOutGamutFor(const StGLFrameTextures& theTextures) const;
+
+    ST_LOCAL void setupOutGamut(StGLContext&             theCtx,
+                                const StGLFrameTextures& theTextures);
 
     ST_LOCAL bool resetParams();
 

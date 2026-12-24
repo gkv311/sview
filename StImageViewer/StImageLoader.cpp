@@ -170,6 +170,7 @@ inline std::shared_ptr<StImage> scaledImage(std::shared_ptr<StImageFile>& theRef
             anImage->setColorModel(theRef->getColorModel());
             anImage->setColorScale(theRef->getColorScale());
         }
+        anImage->setColorPrimaries(theRef->getColorPrimaries());
 
         double aRatioX = double(aSizesY[0] * theCubeCoeffs[0] * aMulX) / double(theRef->getSizeX());
         double aRatioY = double(aSizesY[0] * theCubeCoeffs[1] * aMulY) / double(theRef->getSizeY());
@@ -237,6 +238,7 @@ inline std::shared_ptr<StImage> scaledImage(std::shared_ptr<StImageFile>& theRef
             return theRef;
         }
     }
+    anImage->setColorPrimaries(theRef->getColorPrimaries());
     theRef->close();
     return anImage;
 }
@@ -596,9 +598,11 @@ bool StImageLoader::loadImage(const std::shared_ptr<StFileNode>& theSource,
         StImage anImageRefL, anImageRefR;
         StHandle<StBufferCounter> aRefL = new StImageFileCounter(anImageL);
         anImageRefL.initReference(*anImageL, aRefL);
+        anImageRefL.setColorPrimaries(anImageL->getColorPrimaries());
         if (!anImageR->isNull()) {
             StHandle<StBufferCounter> aRefR = new StImageFileCounter(anImageR);
             anImageRefR.initReference(*anImageR, aRefR);
+            anImageRefR.setColorPrimaries(anImageR->getColorPrimaries());
         }
 
         myTextureQueue->push(anImageRefL, anImageRefR, theParams, aSrcFormatCurr, aSrcCubemap, 0.0);

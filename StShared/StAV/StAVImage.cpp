@@ -9,6 +9,7 @@
 #include <StAV/StAVPacket.h>
 #include <StFile/StFileNode.h>
 #include <StFile/StRawFile.h>
+#include <StImage/StColorSpace.h>
 #include <StImage/StJpegParser.h>
 #include <StStrings/StLogger.h>
 #include <StAV/StAVIOMemContext.h>
@@ -494,6 +495,12 @@ bool StAVImage::loadExtra(const StString& theFilePath,
         aTag != NULL;
         aTag = stAV::meta::findTag(aFrameMetadata, "", aTag, stAV::meta::SEARCH_IGNORE_SUFFIX)) {
         myMetadata.add(StDictEntry(aTag->key, aTag->value));
+    }
+
+    // embedded ICC profile (JPEG APP2 markers / PNG iCCP chunk) describes the source gamut
+    const AVFrameSideData* anIccData = av_frame_get_side_data(myFrame.Frame, AV_FRAME_DATA_ICC_PROFILE);
+    if(anIccData != NULL) {
+        setColorPrimaries(StColorSpace::detectIccPrimaries(anIccData->data, size_t(anIccData->size)));
     }
 
     stAV::dimYUV aDimsYUV;

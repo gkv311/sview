@@ -87,6 +87,12 @@ class StImage {
         ImgTrc_Hlg,        //!< ARIB STD-B67 (HLG) transfer curve of HDR content
     } ImgColorTransfer;
 
+    typedef enum tagImgColorPrimaries {
+        ImgPrimaries_Unknown,   //!< unspecified primaries (interpreted as sRGB, legacy behavior)
+        ImgPrimaries_Srgb,      //!< sRGB primaries (SDR)
+        ImgPrimaries_DisplayP3, //!< Display P3 (P3 primaries, D65 white) SDR gamut
+    } ImgColorPrimaries;
+
     ST_CPPEXPORT static StString formatImgColorModel(ImgColorModel theColorModel);
     ST_LOCAL inline StString formatImgColorModel() const { return formatImgColorModel(myColorModel); }
 
@@ -223,6 +229,20 @@ class StImage {
      */
     ST_LOCAL void setColorTransfer(const ImgColorTransfer theColorTransfer) {
         myColorTransfer = theColorTransfer;
+    }
+
+    /**
+     * @return color primaries (gamut) of the stream (valid for RGB color models).
+     */
+    ST_LOCAL ImgColorPrimaries getColorPrimaries() const {
+        return myColorPrimaries;
+    }
+
+    /**
+     * Setup color primaries (gamut) of the stream.
+     */
+    ST_LOCAL void setColorPrimaries(const ImgColorPrimaries thePrimaries) {
+        myColorPrimaries = thePrimaries;
     }
 
     /**
@@ -395,6 +415,7 @@ class StImage {
 
     ImgColorMatrix    myColorMatrix = ImgMatrix_Unknown;  //!< YUV->RGB conversion matrix
     ImgColorTransfer  myColorTransfer = ImgTrc_Unknown;   //!< color transfer function
+    ImgColorPrimaries myColorPrimaries = ImgPrimaries_Unknown; //!< color primaries (gamut)
     GLfloat           myPeakLum = 0.0f;                   //!< maximal luminance of HDR content in cd/m2 (nits) or 0 if unknown
 
     std::shared_ptr<StBufferCounter> myBufCounter; //!< reference counter for shared memory buffer
