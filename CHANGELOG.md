@@ -10,6 +10,7 @@ sView yy.MM (in development)
 - Linux - fixed language autodetection.
 - Linux - D-Bus `org.freedesktop.ScreenSaver` is now used to keep display on
           instead of `xdg-screensaver` that doesn't work on some systems.
+- Linux - D-Bus `org.mpris.MediaPlayer2` is now used to share/control playback status in Movie Player.
 - Linux - introduced Wayland backend (disabled by default).
 - Movie Player - added handling of right-first flag within frame sequence videos.
 - Movie Player - added tone mapping of HDR10/HLG (PQ/HLG) video to SDR.

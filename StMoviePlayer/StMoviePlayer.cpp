@@ -19,6 +19,7 @@
 #include "StMoviePlayer.h"
 
 #include "StALDeviceParam.h"
+#include "StDBusMpris.h"
 #include "StMovieOpenDialog.h"
 #include "StMoviePlayerGUI.h"
 #include "StMoviePlayerStrings.h"
@@ -209,6 +210,9 @@ void StMoviePlayer::updateStrings() {
     params.ToUseDeepColor->setName(tr(OPTION_USE_DEEP_COLOR));
     params.ToLimitFps->setName(tr(MENU_FPS_BOUND));
     params.ToSmoothUploads->setName("Smooth texture uploading");
+
+    params.StartMpris->setName(stCString("MPRIS D-Bus connection"));
+
     params.StartWebUI->setName(stCString("Web UI start option"));
     params.StartWebUI->defineOption(WEBUI_OFF,  tr(MENU_MEDIA_WEBUI_OFF));
     params.StartWebUI->defineOption(WEBUI_ONCE, tr(MENU_MEDIA_WEBUI_ONCE));
@@ -216,6 +220,7 @@ void StMoviePlayer::updateStrings() {
     params.ToPrintWebErrors->setName(tr(MENU_MEDIA_WEBUI_SHOW_ERRORS));
     params.IsLocalWebUI->setName(stCString("Local WebUI"));
     params.WebUIPort->setName(stCString("WebUI Port"));
+
     params.BlockSleeping->setName(tr(MENU_HELP_BLOCKSLP));
     params.BlockSleeping->defineOption(BLOCK_SLEEP_NEVER,      tr(MENU_HELP_BLOCKSLP_NEVER));
     params.BlockSleeping->defineOption(BLOCK_SLEEP_ALWAYS,     tr(MENU_HELP_BLOCKSLP_ALWAYS));
@@ -376,6 +381,7 @@ StMoviePlayer::StMoviePlayer(const std::shared_ptr<StResourceManager>& theResMgr
 #endif
     params.ToLimitFps       = new StBoolParamNamed(true, stCString("toLimitFps"));
     params.ToSmoothUploads  = new StBoolParamNamed(true, stCString("toSmoothUploads"));
+    params.StartMpris       = new StBoolParamNamed(true, stCString("mprisOn"));
     params.StartWebUI       = new StEnumParam(WEBUI_OFF, stCString("webuiOn"));
     params.ToPrintWebErrors = new StBoolParamNamed(true,  stCString("webuiShowErrors"));
     params.IsLocalWebUI     = new StBoolParamNamed(false, stCString("isLocalWebUI"));
@@ -455,6 +461,7 @@ StMoviePlayer::StMoviePlayer(const std::shared_ptr<StResourceManager>& theResMgr
     mySettings->loadParam (params.UseGpu);
     mySettings->loadParam (params.UseOpenJpeg);
 
+    mySettings->loadParam (params.StartMpris);
     mySettings->loadParam (params.StartWebUI);
     mySettings->loadParam (params.WebUIPort);
     mySettings->loadParam (params.ToPrintWebErrors);
@@ -808,6 +815,7 @@ void StMoviePlayer::saveAllParams() {
         mySettings->saveParam (params.ToSmoothUploads);
         mySettings->saveParam (params.UseGpu);
         mySettings->saveParam (params.UseOpenJpeg);
+        mySettings->saveParam (params.StartMpris);
         if(!params.IsLocalWebUI->getValue()) {
             mySettings->saveParam(params.WebUIPort);
             mySettings->saveParam(params.StartWebUI);
@@ -842,6 +850,10 @@ void StMoviePlayer::releaseDevice() {
 
 StMoviePlayer::~StMoviePlayer() {
     doStopWebUI();
+    if (myMpris.get() != nullptr) {
+        myMpris->stop();
+        myMpris.reset();
+    }
 
     myUpdates.reset();
     if (myVideo.get() != nullptr) {
@@ -985,6 +997,18 @@ void StMoviePlayer::doDeleteFileEnd(const size_t ) {
     myFileToDelete.reset();
 }
 
+void StMoviePlayer::doSetStartMpris(const bool theToStart) {
+    if (myMpris.get() == nullptr) {
+        return;
+    }
+
+    if (theToStart) {
+        myMpris->start();
+    } else {
+        myMpris->stop();
+    }
+}
+
 void StMoviePlayer::doStopWebUI() {
 #ifdef ST_HAVE_MONGOOSE
     if(myWebCtx != NULL) {
@@ -1112,6 +1136,10 @@ bool StMoviePlayer::init() {
     #ifdef ST_HAVE_MONGOOSE
         doStartWebUI();
         params.StartWebUI->signals.onChanged += stSlot(this, &StMoviePlayer::doSwitchWebUI);
+    #endif
+    #ifdef ST_HAVE_DBUS
+        doSetStartMpris(params.StartMpris->getValue());
+        params.StartMpris->signals.onChanged += stSlot(this, &StMoviePlayer::doSetStartMpris);
     #endif
     }
 
@@ -1242,6 +1270,14 @@ bool StMoviePlayer::open() {
     && myWindow->isPoorOrientationSensor()) {
         myToCheckPoorOrient = false;
         params.ToTrackHead->setValue(false);
+    }
+
+    // export playback controls over D-Bus (MPRIS2)
+    if (myMpris == nullptr) {
+        myMpris = std::make_shared<StDBusMpris>(this);
+    }
+    if (params.StartMpris->getValue()) {
+        myMpris->start();
     }
 
     if(isReset) {

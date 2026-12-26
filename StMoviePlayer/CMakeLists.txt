@@ -14,6 +14,7 @@ set (USED_SRCFILES
   StVideo/StVideoTimer.cpp
   StVideo/StVideoToolbox.cpp
   StALDeviceParam.cpp
+  StDBusMpris.cpp
   StMovieOpenDialog.cpp
   StMoviePlayer.cpp
   StMoviePlayerGUI.cpp
@@ -33,6 +34,7 @@ set (USED_INCFILES
   StVideo/StVideoQueue.h
   StVideo/StVideoTimer.h
   StALDeviceParam.h
+  StDBusMpris.h
   StMovieOpenDialog.h
   StMoviePlayer.h
   StMoviePlayerGUI.h
@@ -82,6 +84,10 @@ if (APPLE)
 endif()
 if (WIN32 AND USE_MONGOOSE)
   target_link_libraries (${PROJECT_NAME} PRIVATE ws2_32 wsock32)
+endif()
+if (DBUS_FOUND)
+  add_definitions (-DST_HAVE_DBUS)
+  target_link_libraries (${PROJECT_NAME} PRIVATE PkgConfig::DBUS)
 endif()
 
 # copy web resources to build folder

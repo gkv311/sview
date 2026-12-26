@@ -532,6 +532,9 @@ StGLMenu* StMoviePlayerGUI::createWebUIMenu() {
         aMenu->addItem(myPlugin->params.StartWebUI->getValues()[anIter], myPlugin->params.StartWebUI, (int32_t )anIter);
     }
     aMenu->addItem(myPlugin->params.ToPrintWebErrors);
+#ifdef ST_HAVE_DBUS
+    aMenu->addItem(myPlugin->params.StartMpris);
+#endif
     return aMenu;
 }
 

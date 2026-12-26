@@ -33,6 +33,7 @@
 // forward declarations
 class StALDeviceParam;
 class StCheckUpdates;
+class StDBusMpris;
 class StFileNode;
 class StGLContext;
 class StMovieOpenDialog;
@@ -237,6 +238,7 @@ class StMoviePlayer : public StApplication {
         StHandle<StBoolParamNamed>    ToSmoothUploads;   //!< smooth texture uploads
         StHandle<StBoolParamNamed>    IsVSyncOn;         //!< flag to use VSync
         StHandle<StBoolParamNamed>    ToUseDeepColor;    //!< flag to use Deep Color
+        StHandle<StBoolParamNamed>    StartMpris;        //!< to start MPRIS D-Bus or not
         StHandle<StEnumParam>         StartWebUI;        //!< to start Web UI or not
         StHandle<StBoolParamNamed>    ToPrintWebErrors;  //!< print Web UI starting errors
         StHandle<StBoolParamNamed>    IsLocalWebUI;      //!< restrict remote access to 127.0.0.0
@@ -399,6 +401,8 @@ class StMoviePlayer : public StApplication {
     ST_LOCAL int beginRequest(mg_connection*         theConnection,
                               const mg_request_info& theRequestInfo);
 
+    ST_LOCAL void doSetStartMpris(const bool theToStart);
+
     ST_LOCAL void doStopWebUI();
     ST_LOCAL void doStartWebUI();
     ST_LOCAL void doSwitchWebUI(const int32_t theValue);
@@ -421,7 +425,8 @@ class StMoviePlayer : public StApplication {
     int32_t                     myAudioOnLoad;     //!< audio     track on load
     int32_t                     mySubsOnLoad;      //!< subtitles track on load
 
-    mg_context*                 myWebCtx;          //!< web UI context
+    mg_context*                  myWebCtx; //!< web UI context
+    std::shared_ptr<StDBusMpris> myMpris;  //!< MPRIS D-Bus interface
 
     bool                        myToUpdateALList;
     bool                        myToCheckUpdates;
@@ -429,6 +434,7 @@ class StMoviePlayer : public StApplication {
 
     friend class StMoviePlayerGUI;
     friend class StMovieOpenDialog;
+    friend class StDBusMpris;
 
 };
 
