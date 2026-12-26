@@ -285,10 +285,17 @@ bool StVideoQueue::initCodec(const AVCodec* theCodec,
     stAV::meta::Dict* anOpts = NULL;
     av_dict_set(&anOpts, "refcounted_frames", "1", 0);
 
+    // Too many threads hurt decoding speed.
+    // Heterogeneous CPUs with slow/fast cores, hyper-threading - counting logical processors
+    // might be misleading for balanced decoding performance expected for video playback;
+    // and even with balanced logical processors - too many cores might add too much latency.
+    // FFmpeg suggests to cap multi-threading to 16 threads.
+    constexpr int THE_MAX_NB_THREADS = 16;
+
     // attached pics are sparse, therefore we would not want to delay their decoding till EOF
     int aNbThreads = theToUseGpu || isAttachedPicture()
                    ? 1
-                   : StThread::countLogicalProcessors();
+                   : stMin(StThread::countLogicalProcessors(), THE_MAX_NB_THREADS);
     myCodecCtx->thread_count = aNbThreads;
 
     // open codec

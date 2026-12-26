@@ -14,6 +14,8 @@ sView yy.MM (in development)
 - Linux - introduced Wayland backend (disabled by default).
 - Movie Player - added handling of right-first flag within frame sequence videos.
 - Movie Player - added tone mapping of HDR10/HLG (PQ/HLG) video to SDR.
+- Movie Player now caps video decoder to 16 threads, as suggested by FFmpeg warnings.
+  The change helps to bring smooth playback of some heavy videos.
 - Image Viewer - Left/Right swap flag is now reset after saving JPS metadata.
 - Playlist widget now automatically scrolls to active item to make it visible.
 - Fixed misbehavior of double-click in some scenarios.
