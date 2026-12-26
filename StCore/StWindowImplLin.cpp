@@ -1119,6 +1119,19 @@ bool StWindowImpl::x11ToClipboard(const StString& theText) {
 }
 
 bool StWindowImpl::x11FromClipboard(StString& theText) {
+    const StXDisplayH& aDisplay = myMaster.stXDisplay;
+    if (aDisplay.isNull() || myMaster.hWindowGl == 0) {
+        return false;
+    }
+
+    // fast path - this window owns the CLIPBOARD selection (in-app copy/paste round trip)
+    const Window anOwner = XGetSelectionOwner(aDisplay->hDisplay, aDisplay->XA_CLIPBOARD);
+    if (anOwner == myMaster.hWindowGl && !myTextToCopy.isEmpty()) {
+        theText = myTextToCopy;
+        return true;
+    }
+
+    // TODO request text from foreign selection owner via XConvertSelection
     (void)theText;
     return false;
 }

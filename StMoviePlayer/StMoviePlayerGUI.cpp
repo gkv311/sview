@@ -49,6 +49,7 @@
 #include <StGLWidgets/StGLSubtitles.h>
 #include <StGLWidgets/StGLSwitchTextured.h>
 #include <StGLWidgets/StGLTable.h>
+#include <StGLWidgets/StGLTextInput.h>
 #include <StGLWidgets/StGLTextureButton.h>
 #include <StVersion.h>
 
@@ -1484,6 +1485,19 @@ void StMoviePlayerGUI::createImageAdjustments() {
     myBtnReset3d->changeMargins() = aButtonMargins;
 }
 
+void StMoviePlayerGUI::doClipboardCopy(StString& theText, bool& theToConsume) {
+    if (myWindow != nullptr && !theText.isEmpty()) {
+        myWindow->toClipboard(theText);
+        theToConsume = true;
+    }
+}
+
+void StMoviePlayerGUI::doClipboardPaste(StString& theText, bool& theToConsume) {
+    if (myWindow != nullptr && myWindow->fromClipboard(theText)) {
+        theToConsume = true;
+    }
+}
+
 void StMoviePlayerGUI::doOpenFile(const size_t theFileType) {
     StString aTitle;
     switch(theFileType) {
@@ -1504,6 +1518,8 @@ void StMoviePlayerGUI::doOpenFile(const size_t theFileType) {
     }
 
     StGLOpenFile* aDialog = new StGLOpenFile(this, aTitle, tr(BUTTON_CLOSE));
+    aDialog->getPathInput()->signals.onClipboardCopy  = stSlot(this, &StMoviePlayerGUI::doClipboardCopy);
+    aDialog->getPathInput()->signals.onClipboardPaste = stSlot(this, &StMoviePlayerGUI::doClipboardPaste);
     const StString anSdCardPath = getResourceManager()->getFolder(StResourceManager::FolderId_SdCard);
     if(!anSdCardPath.isEmpty()) {
         StString aFolder, aName;

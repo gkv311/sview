@@ -30,6 +30,7 @@ set (USED_SRCFILES
   StGLSwitchTextured.cpp
   StGLTable.cpp
   StGLTextArea.cpp
+  StGLTextInput.cpp
   StGLTextBorderProgram.cpp
   StGLTextProgram.cpp
   StGLTextureButton.cpp
@@ -70,6 +71,7 @@ set (USED_INCFILES
   ../include/StGLWidgets/StGLSwitchTextured.h
   ../include/StGLWidgets/StGLTable.h
   ../include/StGLWidgets/StGLTextArea.h
+  ../include/StGLWidgets/StGLTextInput.h
   ../include/StGLWidgets/StGLTextBorderProgram.h
   ../include/StGLWidgets/StGLTextProgram.h
   ../include/StGLWidgets/StGLTextureButton.h

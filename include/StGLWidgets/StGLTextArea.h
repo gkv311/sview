@@ -54,7 +54,7 @@ class StGLTextArea : public StGLWidget {
      * @param theText new text to draw
      * @return true if text has been changed
      */
-    ST_CPPEXPORT bool setText(const StString& theText);
+    ST_CPPEXPORT virtual bool setText(const StString& theText);
 
     /**
      * Setup alignment style.
@@ -227,11 +227,11 @@ class StGLTextArea : public StGLWidget {
 
     ST_CPPEXPORT void formatText(StGLContext& theCtx);
 
-        private:
-
     ST_LOCAL void drawText(StGLContext& theCtx);
 
     ST_LOCAL void recomputeBorder(StGLContext& theCtx);
+
+        private:
 
     ST_LOCAL void computeTextWidthFake(const StString& theText,
                                        int&            theWidth,
@@ -244,10 +244,10 @@ class StGLTextArea : public StGLWidget {
     std::vector< std::shared_ptr<StGLVertexBuffer> > myTextVertBuf;
     std::vector< std::shared_ptr<StGLVertexBuffer> > myTextTCrdBuf;
 
+        protected:
+
     StGLVertexBuffer myBorderIVertBuf;
     StGLVertexBuffer myBorderOVertBuf;
-
-        protected:
 
     std::shared_ptr<StGLFont> myFont; //!< used font
 

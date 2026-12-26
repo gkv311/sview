@@ -40,6 +40,7 @@
 #include <StGLWidgets/StGLScrollArea.h>
 #include <StGLWidgets/StGLSwitchTextured.h>
 #include <StGLWidgets/StGLTable.h>
+#include <StGLWidgets/StGLTextInput.h>
 #include <StGLWidgets/StGLTextureButton.h>
 #include <StGLWidgets/StGLFpsLabel.h>
 
@@ -1191,8 +1192,23 @@ void StImageViewerGUI::createImageAdjustments() {
     myBtnReset3d->changeMargins() = aButtonMargins;
 }
 
+void StImageViewerGUI::doClipboardCopy(StString& theText, bool& theToConsume) {
+    if (myWindow != nullptr && !theText.isEmpty()) {
+        myWindow->toClipboard(theText);
+        theToConsume = true;
+    }
+}
+
+void StImageViewerGUI::doClipboardPaste(StString& theText, bool& theToConsume) {
+    if (myWindow != nullptr && myWindow->fromClipboard(theText)) {
+        theToConsume = true;
+    }
+}
+
 void StImageViewerGUI::doOpenFile(const size_t ) {
     StGLOpenFile* aDialog = new StGLOpenFile(this, tr(DIALOG_OPEN_FILE), tr(BUTTON_CLOSE));
+    aDialog->getPathInput()->signals.onClipboardCopy  = stSlot(this, &StImageViewerGUI::doClipboardCopy);
+    aDialog->getPathInput()->signals.onClipboardPaste = stSlot(this, &StImageViewerGUI::doClipboardPaste);
 
     const StString anSdCardPath = getResourceManager()->getFolder(StResourceManager::FolderId_SdCard);
     if(!anSdCardPath.isEmpty()) {

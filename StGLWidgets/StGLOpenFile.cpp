@@ -12,6 +12,7 @@
 #include <StGLWidgets/StGLMenuCheckbox.h>
 #include <StGLWidgets/StGLCheckbox.h>
 #include <StGLWidgets/StGLScrollArea.h>
+#include <StGLWidgets/StGLTextInput.h>
 #include <StGLWidgets/StGLTextureButton.h>
 
 #include <StThreads/StThread.h>
@@ -268,11 +269,17 @@ StGLOpenFile::StGLOpenFile(StGLWidget*     theParent,
     myToShowExtraFilter->signals.onChanged = stSlot(this, &StGLOpenFile::doFilterCheck);
 
     int aMarginTop = myMarginTop + myRoot->scale(30);
-    myCurrentPath = new StGLTextArea(this, myMarginLeft, myMarginTop, StGLCorner(ST_VCORNER_TOP, ST_HCORNER_LEFT),
-                                     myContent->getRectPx().width(), myContent->getRectPx().height());
+    myCurrentPath = new StGLTextInput(this, myMarginLeft, myMarginTop, StGLCorner(ST_VCORNER_TOP, ST_HCORNER_LEFT),
+                                      myContent->getRectPx().width(), myRoot->scale(24));
     myCurrentPath->setupAlignment(StGLTextFormatter::ST_ALIGN_X_LEFT,
                                   StGLTextFormatter::ST_ALIGN_Y_TOP);
+    myCurrentPath->changeMargins().left  = myRoot->scale(4);
+    myCurrentPath->changeMargins().right = myRoot->scale(4);
+    myCurrentPath->changeMargins().top   = myRoot->scale(2);
+    myCurrentPath->setBackColor  (StGLVec3(0.12f, 0.12f, 0.12f));
+    myCurrentPath->setBorderColor(StGLVec3(0.35f, 0.35f, 0.35f));
     myCurrentPath->setTextColor(myRoot->getColorForElement(StGLRootWidget::Color_MessageText));
+    myCurrentPath->signals.onTextEntered = stSlot(this, &StGLOpenFile::doPathEntered);
 
     myContent->changeRectPx().top()  = aMarginTop;
     myContent->changeRectPx().left() = myMarginLeft + myHotSizeX;
@@ -474,22 +481,33 @@ void StGLOpenFile::doFolderUpClick(const size_t ) {
 bool StGLOpenFile::tryUnClick(const StClickEvent& theEvent,
                               bool&               theIsItemUnclicked) {
     bool aRes = StGLMessageBox::tryUnClick(theEvent, theIsItemUnclicked);
-    if(!myItemToLoad.isEmpty()) {
+    if (!myItemToLoad.isEmpty()) {
         StString aPath = myItemToLoad;
         myItemToLoad.clear();
-        if(StFolder::isFolder(aPath)) {
-            openFolder(aPath);
-        } else if(StFileNode::isFileExists(aPath)) {
-            StHandle<StString> aPathHandle = new StString(aPath);
-            signals.onFileSelected.emit(aPathHandle);
-            myRoot->destroyWithDelay(this);
-        } else {
-            StGLMessageBox* aMsgBox = new StGLMessageBox(myRoot, "Error", StString("Path is inaccessible!\n") + aPath);
-            aMsgBox->addButton("Close");
-            aMsgBox->stglInit();
-        }
+        doLoadPath(aPath);
     }
     return aRes;
+}
+
+void StGLOpenFile::doLoadPath(const StString& thePath) {
+    if (StFolder::isFolder(thePath)) {
+        openFolder(thePath);
+    } else if (StFileNode::isFileExists(thePath)) {
+        StHandle<StString> aPathHandle = new StString(thePath);
+        signals.onFileSelected.emit(aPathHandle);
+        myRoot->destroyWithDelay(this);
+    } else {
+        StGLMessageBox* aMsgBox = new StGLMessageBox(myRoot, "Error", StString("Path is inaccessible!\n") + thePath);
+        aMsgBox->addButton("Close");
+        aMsgBox->stglInit();
+    }
+}
+
+void StGLOpenFile::doPathEntered(const StString& thePath) {
+    if(thePath.isEmpty()) {
+        return;
+    }
+    doLoadPath(thePath);
 }
 
 void StGLOpenFile::addHotItem(const StString& theTarget,
@@ -577,7 +595,7 @@ void StGLOpenFile::openFolder(const StString& theFolder) {
     myFolder = new StFolder(aFolder);
     myFolder->init(myExtensions, 1, true);
     StString aPath = myFolder->getPath();
-    myCurrentPath->setText(StString("<b>Location:*</b>") + aPath
+    myCurrentPath->setText(aPath
                          + (!aPath.isEmpty() && !aPath.isEndsWith(SYS_FS_SPLITTER) ? ST_FILE_SPLITTER : ""));
 
     StString aPathUp = StFileNode::getFolderUp(aPath);

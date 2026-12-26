@@ -205,6 +205,8 @@ class StImageViewerGUI : public StGLRootWidget {
     ST_LOCAL void doListHotKeys(const size_t );
 
     ST_LOCAL void doOpenFile(const size_t );
+    ST_LOCAL void doClipboardCopy (StString& theText, bool& theToConsume);
+    ST_LOCAL void doClipboardPaste(StString& theText, bool& theToConsume);
     ST_LOCAL void doShowMobileExMenu(const size_t );
     ST_LOCAL void doMobileSettings(const size_t );
     ST_LOCAL void doDisplayStereoFormatCombo(const size_t );

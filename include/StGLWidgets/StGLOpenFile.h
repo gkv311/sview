@@ -16,6 +16,7 @@
 class StGLMenu;
 class StGLMenuItem;
 class StGLMenuCheckbox;
+class StGLTextInput;
 
 /**
  * Widget for file system navigation.
@@ -72,6 +73,11 @@ class StGLOpenFile : public StGLMessageBox {
      */
     ST_CPPEXPORT void openFolder(const StString& theFolder);
 
+    /**
+     * Return path input widget.
+     */
+    ST_LOCAL StGLTextInput* getPathInput() { return myCurrentPath; }
+
         public:    //! @name Signals
 
     struct {
@@ -111,6 +117,16 @@ class StGLOpenFile : public StGLMessageBox {
     ST_CPPEXPORT void doFolderUpClick(const size_t );
 
     /**
+     * Handle path entered (RETURN pressed) in path input widget.
+     */
+    ST_CPPEXPORT void doPathEntered(const StString& thePath);
+
+    /**
+     * Open specified path - folder or file.
+     */
+    ST_CPPEXPORT void doLoadPath(const StString& thePath);
+
+    /**
      * Override unclick to open new folder.
      */
     ST_CPPEXPORT virtual bool tryUnClick(const StClickEvent& theEvent,
@@ -126,7 +142,7 @@ class StGLOpenFile : public StGLMessageBox {
     std::shared_ptr<StGLTextureArray> myTextureFolder;
     std::shared_ptr<StGLTextureArray> myTextureFile;
 
-    StGLTextArea*              myCurrentPath;
+    StGLTextInput*             myCurrentPath;
     StGLScrollArea*            myHotListContent;
     StGLMenu*                  myHotList;       //!< widget containing the list of predefined libraries
     StGLMenu*                  myList;          //!< widget containing the file list of currently opened folder

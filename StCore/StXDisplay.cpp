@@ -135,7 +135,7 @@ void StXDisplay::initAtoms() {
     XA_TARGETS       = XInternAtom(hDisplay, "TARGETS",        True);
     XA_COMPOUND_TEXT = XInternAtom(hDisplay, "COMPOUND_TEXT",  True);
     XA_UTF8_STRING   = XInternAtom(hDisplay, "UTF8_STRING",    True);
-    XA_CLIPBOARD     = XInternAtom(hDisplay, "CLIPBOARD",      True);
+    XA_CLIPBOARD     = XInternAtom(hDisplay, "CLIPBOARD",      False);
 }
 
 Property StXDisplay::readProperty(Window hWindow, Atom property) const {
