@@ -222,7 +222,7 @@ class StColorSpace {
      */
     ST_LOCAL static double pqChannelToLinear(double theSignal) {
         const double aYm1 = std::pow(theSignal, 1.0 / pqM2());
-        return std::pow(std::max((aYm1 - pqC1()) / (pqC2() - pqC3() * aYm1), 0.0), 1.0 / pqM1());
+        return std::pow(stMax((aYm1 - pqC1()) / (pqC2() - pqC3() * aYm1), 0.0), 1.0 / pqM1());
     }
 
     /**
@@ -257,9 +257,9 @@ class StColorSpace {
                                     hlgChannelToScene(theSignal.g()),
                                     hlgChannelToScene(theSignal.b()));
         const StYuvColorCoeffs aCoeffs = getYuvCoeffs(StImage::ImgMatrix_Bt2020Ncl);
-        const double aYs = std::max(aScene.r() * aCoeffs.kr
-                                  + aScene.g() * aCoeffs.kg()
-                                  + aScene.b() * aCoeffs.kb, 0.0);
+        const double aYs = stMax(aScene.r() * aCoeffs.kr
+                               + aScene.g() * aCoeffs.kg()
+                               + aScene.b() * aCoeffs.kb, 0.0);
         const double aGamma = hlgOotfGamma();
         return StVec3<double>(std::pow(aScene.r(), aGamma),
                               std::pow(aScene.g(), aGamma),
@@ -276,7 +276,7 @@ class StColorSpace {
     ST_LOCAL static double toneMapChannel(double theColor,
                                           double theWhite) {
         const double aWhite2 = theWhite * theWhite;
-        return std::min(std::max(theColor * (theColor + aWhite2) / ((theColor + 1.0) * aWhite2), 0.0), 1.0);
+        return stMin(stMax(theColor * (theColor + aWhite2) / ((theColor + 1.0) * aWhite2), 0.0), 1.0);
     }
 
     /**
@@ -286,7 +286,7 @@ class StColorSpace {
     ST_LOCAL static StVec3<double> toneMapToSdr(const StVec3<double>& theLinear,
                                                 double                theMaxLuminance) {
         const double aPeak  = theMaxLuminance > 0.0 ? theMaxLuminance : hdrDefaultPeak();
-        const double aWhite = std::max(aPeak / sdrWhiteLevel(), 1.0);
+        const double aWhite = stMax(aPeak / sdrWhiteLevel(), 1.0);
         const StVec3<double> aColor = theLinear * sdrWhiteLevel();
         return StVec3<double>(toneMapChannel(aColor.r(), aWhite),
                               toneMapChannel(aColor.g(), aWhite),
@@ -307,9 +307,9 @@ class StColorSpace {
      * Clamp the vector components into [0;1].
      */
     ST_LOCAL static StVec3<double> compClamp01(const StVec3<double>& theVec) {
-        return StVec3<double>(std::min(std::max(theVec.r(), 0.0), 1.0),
-                              std::min(std::max(theVec.g(), 0.0), 1.0),
-                              std::min(std::max(theVec.b(), 0.0), 1.0));
+        return StVec3<double>(stMin(stMax(theVec.r(), 0.0), 1.0),
+                              stMin(stMax(theVec.g(), 0.0), 1.0),
+                              stMin(stMax(theVec.b(), 0.0), 1.0));
     }
 
     /**

@@ -341,7 +341,7 @@ namespace {
                 static const char* THE_CHAN_NAMES[3] = {"R", "G", "B"};
                 for(size_t c = 0; c < 3; ++c) {
                     const double aDev = std::abs(double(theReadBack[aPixIdFor(i, j, theVPort) + c]) - aExpect[c]);
-                    aMaxDev = std::max(aMaxDev, aDev);
+                    aMaxDev = stMax(aMaxDev, aDev);
                     if(aDev > 255.0 * TOLERANCE) {
                         if(++aNbFailed <= 4) {
                             st::cout << stostream_text("  mismatch texel [") << i << "," << j << "] "
