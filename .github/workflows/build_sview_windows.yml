@@ -6,9 +6,11 @@ env:
   ARCH: 'x64'
   SYSTEM: 'windows'
   FREETYPE_REF: 'VER-2-14-1'
-  OPENAL_REF:   '1.25.1'
+  # current relases build become broken after Visual Studio 2026 update
+  #OPENAL_REF:   '1.25.1'
+  OPENAL_REF:   'latest'
   OPENVR_REF:   'v2.5.1'
-  CACHE_REV:    'cache4'
+  CACHE_REV:    'cache5'
 
 jobs:
   build-freetype:
