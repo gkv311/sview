@@ -55,6 +55,7 @@
 #endif
 #include <StStrings/StString.h>
 #include <StCore/StWinErrorCodes.h>
+#include <StCore/StWindow.h>
 #include <StThreads/StMutex.h>
 #include <StThreads/StCondition.h>
 #include <StTemplates/StRect.h>
@@ -135,6 +136,18 @@ class StWinGlrc {
      * EGL rendering context.
      */
     ST_LOCAL EGLContext getEglContext() const { return myEglRC; }
+
+    /**
+     * Return true if the EGL display supports EGL_KHR_gl_colorspace
+     * together with EGL_EXT_gl_colorspace_display_p3.
+     */
+    ST_LOCAL bool hasP3ColorspaceExt() const;
+
+    /**
+     * Return EGL surface attribute list applying the requested output colorspace,
+     * or NULL when no special attributes are needed (standard sRGB drawable).
+     */
+    ST_LOCAL const EGLint* colorspaceAttribs(StWinColorSpace theColorSpace) const;
 #endif
 #if defined(_WIN32)
     /**
@@ -201,13 +214,14 @@ class StWinHandles {
      * Create 1 or 2 GL rendering contexts (and share them)
      * for opened windows handles.
      */
-    ST_LOCAL int glCreateContext(StWinHandles*    theSlave,
-                                 const StRectI_t& theRect,
-                                 const int        theColorSize,
-                                 const int        theDepthSize,
-                                 const int        theStencilSize,
-                                 const bool       theIsQuadStereo,
-                                 const bool       theDebugCtx);
+    ST_LOCAL int glCreateContext(StWinHandles*      theSlave,
+                                 const StRectI_t&   theRect,
+                                 const int          theColorSize,
+                                 const int          theDepthSize,
+                                 const int          theStencilSize,
+                                 const bool         theIsQuadStereo,
+                                 const bool         theDebugCtx,
+                                 StWinColorSpace    theColorSpace = ST_WIN_COLORSPACE_SRGB);
 
     /**
      * Close all handles.

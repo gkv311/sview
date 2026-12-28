@@ -183,6 +183,37 @@ void StWindowImpl::hide(const int theWinNum) {
 
 @end
 
+/**
+ * Apply output colorspace to the window (macOS 10.11+).
+ * AUTO mode resolves to P3 only when the target screen supports wide gamut (macOS 10.15+).
+ * @return true when the P3 colorspace has been applied.
+ */
+static bool cocoaApplyColorSpace(StCocoaWin*      theWindow,
+                                 StWinColorSpace  theColorSpace,
+                                 NSScreen*        theScreen) {
+    if (theWindow == nullptr) {
+        return false;
+    }
+
+    if (@available(macOS 10.11, *)) {
+        bool toApplyP3 = theColorSpace == ST_WIN_COLORSPACE_P3;
+        if (@available(macOS 10.15, *)) {
+            if (theColorSpace == ST_WIN_COLORSPACE_AUTO) {
+                toApplyP3 = [theScreen canRepresentDisplayGamut: NSDisplayGamutP3];
+            }
+        }
+        if (toApplyP3) {
+            [theWindow setColorSpace: NSColorSpace.displayP3ColorSpace];
+            ST_DEBUG_LOG("Cocoa, Display P3 output colorspace is applied");
+            return true;
+        } else {
+            [theWindow setColorSpace: NSColorSpace.sRGBColorSpace];
+            ST_DEBUG_LOG("Cocoa, sRGB output colorspace is applied");
+        }
+    }
+    return false;
+}
+
 void StWindowImpl::doCreateWindows(NSOpenGLContext* theGLContextMaster,
                                    NSOpenGLContext* theGLContextSlave) {
     StCocoaLocalPool aLocalPool;
@@ -231,6 +262,7 @@ void StWindowImpl::doCreateWindows(NSOpenGLContext* theGLContextMaster,
     // so nothing is released here)
     [myMaster.hViewGl setOpenGLContext: theGLContextMaster];
     [theGLContextMaster setView: myMaster.hViewGl];
+    const bool isOutP3 = cocoaApplyColorSpace(myMaster.hWindow, attribs.ColorSpace, aScreen);
 
     if(attribs.Slave != StWinSlave_slaveOff) {
         // create the Slave window
@@ -268,6 +300,7 @@ void StWindowImpl::doCreateWindows(NSOpenGLContext* theGLContextMaster,
         // so nothing is released here)
         [mySlave.hViewGl setOpenGLContext: theGLContextSlave];
         [theGLContextSlave setView: mySlave.hViewGl];
+        cocoaApplyColorSpace(mySlave.hWindow, attribs.ColorSpace, aScreen);
 
         // make slave window topmost
         [mySlave.hWindow setLevel: kCGMaximumWindowLevel];
@@ -279,6 +312,12 @@ void StWindowImpl::doCreateWindows(NSOpenGLContext* theGLContextMaster,
     [myMaster.hWindow makeKeyAndOrderFront: NSApp];
     // required for macOS Catalina+ to make application focused
     [NSApp activateIgnoringOtherApps: YES];
+
+    if(attribs.ColorSpace != ST_WIN_COLORSPACE_SRGB
+    && !isOutP3) {
+        // the requested colorspace failed to be applied - the drawable stays sRGB
+        attribs.ColorSpace = ST_WIN_COLORSPACE_SRGB;
+    }
 }
 
 bool StWindowImpl::create() {

@@ -189,6 +189,11 @@ class StGLImageRegion : public StGLWidget {
     ST_LOCAL float getSampleRatio() const { return mySampleRatio; }
 
     /**
+     * Set the output drawable colorspace (StGLImageProgram::FragOutGamut).
+     */
+    ST_LOCAL void setOutGamut(StGLImageProgram::FragOutGamut theOutGamut) { myOutGamut = theOutGamut; }
+
+    /**
     * Return frame dimensions.
     */
     ST_LOCAL const StVec2<int>& getFrameSize() const { return myFrameSize; }
@@ -347,6 +352,8 @@ class StGLImageRegion : public StGLWidget {
     ST_LOCAL void setupYuvColorParams(StGLContext&            theCtx,
                                       const StGLFrameTextures& theTextures);
 
+    ST_LOCAL void setupOutGamut(StGLContext& theCtx);
+
     ST_LOCAL bool resetParams();
 
         private: //! @name private fields
@@ -367,6 +374,7 @@ class StGLImageRegion : public StGLWidget {
     StGLUVCylinder             myTheater;        //!< theater cylinder mesh object
     StGLProjCamera             myProjCam;        //!< copy of projection camera
     StGLImageProgram           myProgram;        //!< GL program to draw flat image
+    StGLImageProgram::FragOutGamut myOutGamut = StGLImageProgram::FragOutGamut_Off; //!< output drawable colorspace
 
     std::shared_ptr<StGLTextureQueue> myTextureQueue; //!< shared texture queue
 

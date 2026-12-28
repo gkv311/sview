@@ -122,12 +122,57 @@ namespace {
         return (size_t(aPy) * size_t(theVPort.width()) + size_t(aPx)) * 4;
     }
 
+    //! Round-trip check of the sRGB <-> Display P3 gamut matrices (StColorSpace)
+    //! over a color grid: white preservation, P3 containment of sRGB colors
+    //! and inverse consistency (matrix coefficients are rounded to 6 decimals).
+    bool testGamutSrgbP3() {
+        static const double THE_STEPS[5] = {0.0, 0.25, 0.5, 0.75, 1.0};
+        double aMaxDev = 0.0;
+        for(size_t r = 0; r < 5; ++r) {
+            for(size_t g = 0; g < 5; ++g) {
+                for(size_t b = 0; b < 5; ++b) {
+                    const StVec3<double> aColor(THE_STEPS[r], THE_STEPS[g], THE_STEPS[b]);
+                    const StVec3<double> aToP3 = StColorSpace::gamutSrgbToP3(aColor);
+                    if (aToP3.r() < -1e-9 || aToP3.g() < -1e-9 || aToP3.b() < -1e-9
+                    ||  aToP3.r() > 1.0 + 1e-9 || aToP3.g() > 1.0 + 1e-9 || aToP3.b() > 1.0 + 1e-9) {
+                        st::cout << stostream_text("  sRGB color maps outside P3 gamut: ")
+                                 << aToP3.r() << ", " << aToP3.g() << ", " << aToP3.b() << "\n";
+                        return false;
+                    }
+                    const StVec3<double> aBack = StColorSpace::gamutP3ToSrgb(aToP3);
+                    aMaxDev = stMax(aMaxDev, stMax(std::abs(aBack.r() - aColor.r()),
+                                                   stMax(std::abs(aBack.g() - aColor.g()),
+                                                         std::abs(aBack.b() - aColor.b()))));
+                    const StVec3<double> aBack2 = StColorSpace::gamutSrgbToP3(StColorSpace::gamutP3ToSrgb(aColor));
+                    aMaxDev = stMax(aMaxDev, stMax(std::abs(aBack2.r() - aColor.r()),
+                                                   stMax(std::abs(aBack2.g() - aColor.g()),
+                                                         std::abs(aBack2.b() - aColor.b()))));
+                }
+            }
+        }
+        const StVec3<double> aWhite = StColorSpace::gamutSrgbToP3(StVec3<double>(1.0, 1.0, 1.0));
+        if (std::abs(aWhite.r() - 1.0) > 1e-9
+        ||  std::abs(aWhite.g() - 1.0) > 1e-9
+        ||  std::abs(aWhite.b() - 1.0) > 1e-9) {
+            st::cout << stostream_text("  white is not preserved: ") << aWhite.r() << ", "
+                     << aWhite.g() << ", " << aWhite.b() << "\n";
+            return false;
+        }
+        if (aMaxDev > 1e-5) {
+            st::cout << stostream_text("  round-trip deviation ") << aMaxDev << stostream_text("\n");
+            return false;
+        }
+        st::cout << stostream_text("OK, max deviation ") << aMaxDev << stostream_text("\n");
+        return true;
+    }
+
     //! Run single conversion workflow: fill pattern textures, render through GLSL program,
     //! read back and compare against the CPU reference (StColorSpace).
     bool runConversion(StGLContext&          theCtx,
                        StGLQuads&            theQuad,
                        StGLImageProgram&     theProgram,
                        const TestRun&        theRun,
+                       const bool            theOutP3,
                        const StGLBoxPx&      theVPort,
                        std::vector<GLubyte>& theReadBack) {
         const GLsizei aBlockW = theVPort.width()  / TEX_SIZE;
@@ -183,7 +228,8 @@ namespace {
         // initialize the GLSL workflow
         const StImage::ImgColorModel aColorModel = theRun.myHasAlpha ? StImage::ImgColor_YUVA : StImage::ImgColor_YUV;
         if(!theProgram.init(theCtx, aColorModel, theRun.myScale, StGLImageProgram::FragGetColor_Normal,
-                            StGLImageProgram::FragTexEAC_Off, theRun.myMatrix, theRun.myTransfer)) {
+                            StGLImageProgram::FragTexEAC_Off, theRun.myMatrix, theRun.myTransfer,
+                            theOutP3 ? StGLImageProgram::FragOutGamut_P3 : StGLImageProgram::FragOutGamut_Off)) {
             st::cout << stostream_text("  fail to init GLSL program\n");
             return false;
         }
@@ -294,6 +340,14 @@ namespace {
                                   GLfloat(StColorSpace::getLumaOffset(isLimited)),
                                   GLfloat(StColorSpace::getChromaCenter()));
         theProgram.setYuvColorParams(theCtx, aMatRowR, aMatRowG, aMatRowB, aYuvParams);
+        if(theOutP3) {
+            StVec3<double> aGamRowR, aGamRowG, aGamRowB;
+            StColorSpace::getSrgbToP3Matrix(aGamRowR, aGamRowG, aGamRowB);
+            theProgram.setOutGamutMatrix(theCtx,
+                StGLVec3(GLfloat(aGamRowR.r()), GLfloat(aGamRowR.g()), GLfloat(aGamRowR.b())),
+                StGLVec3(GLfloat(aGamRowG.r()), GLfloat(aGamRowG.g()), GLfloat(aGamRowG.b())),
+                StGLVec3(GLfloat(aGamRowB.r()), GLfloat(aGamRowB.g()), GLfloat(aGamRowB.b())));
+        }
 
         StGLMatrix anIdMat;
         anIdMat.initIdentity();
@@ -334,6 +388,15 @@ namespace {
                     aRef = StVec3<double>(aBack + (aRef.r() - aBack) * aAlpha,
                                           aBack + (aRef.g() - aBack) * aAlpha,
                                           aBack + (aRef.b() - aBack) * aAlpha);
+                }
+                if(theOutP3) {
+                    // GLSL applyOutGamut(): decode signal into linear light,
+                    // convert primaries and re-encode with the same transfer
+                    aRef = StColorSpace::compClamp01(aRef);
+                    aRef = StColorSpace::compPow(aRef, 2.2);
+                    aRef = StColorSpace::gamutSrgbToP3(aRef);
+                    aRef = StColorSpace::compClamp01(aRef);
+                    aRef = StColorSpace::compPow(aRef, 1.0 / 2.2);
                 }
                 aRef = StColorSpace::compClamp01(aRef);
 
@@ -376,6 +439,14 @@ namespace {
 };
 
 void StTestColor::perform() {
+    size_t aNbFailedRuns = 0;
+
+    // CPU-only check of the sRGB <-> Display P3 gamut matrices
+    st::cout << stostream_text("sRGB <-> Display P3 gamut round-trip... ");
+    if(!testGamutSrgbP3()) {
+        ++aNbFailedRuns;
+    }
+
     // create the window
     StHandle<StWindow> aWin = new StWindow();
     aWin->setPlacement(StRectI_t(256, 768, 256, 768));
@@ -421,16 +492,25 @@ void StTestColor::perform() {
 
     StGLImageProgram aProgram;
     std::vector<GLubyte> aReadBack;
-    size_t aNbFailedRuns = 0;
     for (size_t aRunId = 0; aRunId < sizeof(RUNS) / sizeof(TestRun); ++aRunId) {
         const TestRun& aRun = RUNS[aRunId];
-        if (is16BitScale(aRun.myScale) && !aCtx.extTexR16) {
-            st::cout << StString(aRun.myTitle) << stostream_text("... SKIP (no R16 texture support)\n");
-            continue;
-        }
-        st::cout << StString(aRun.myTitle) << stostream_text("... ");
-        if (!runConversion(aCtx, aQuad, aProgram, aRun, aVPort, aReadBack)) {
-            ++aNbFailedRuns;
+        // every workflow is verified twice: with sRGB and with Display P3 output drawable
+        for(size_t aPass = 0; aPass < 2; ++aPass) {
+            const bool isP3Out = aPass != 0;
+            if(is16BitScale(aRun.myScale) && !aCtx.extTexR16) {
+                if(aPass == 0) {
+                    st::cout << StString(aRun.myTitle) << stostream_text("... SKIP (no R16 texture support)\n");
+                }
+                continue;
+            }
+            st::cout << StString(aRun.myTitle);
+            if(isP3Out) {
+                st::cout << stostream_text(" [P3-out]");
+            }
+            st::cout << stostream_text("... ");
+            if(!runConversion(aCtx, aQuad, aProgram, aRun, isP3Out, aVPort, aReadBack)) {
+                ++aNbFailedRuns;
+            }
         }
     }
 

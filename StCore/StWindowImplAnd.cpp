@@ -323,7 +323,7 @@ bool StWindowImpl::onAndroidInitWindow() {
         }
         ANativeWindow_setBuffersGeometry(myMaster.hWindowGl, 0, 0, aFormat);
 
-        myMaster.eglSurface = eglCreateWindowSurface(myMaster.hRC->getDisplay(), myMaster.hRC->getConfig(), myMaster.hWindowGl, NULL);
+        myMaster.eglSurface = eglCreateWindowSurface(myMaster.hRC->getDisplay(), myMaster.hRC->getConfig(), myMaster.hWindowGl, myMaster.hRC->colorspaceAttribs(attribs.ColorSpace));
         if(myMaster.eglSurface == NULL) {
             anEglErr = eglGetError();
         }
@@ -335,6 +335,10 @@ bool StWindowImpl::onAndroidInitWindow() {
             myInitState = STWIN_ERROR_X_GLRC_CREATE;
             stError("Critical error - broken EGL context!");
             return false;
+        }
+        if(attribs.ColorSpace != ST_WIN_COLORSPACE_SRGB
+        && !myMaster.hRC->hasP3ColorspaceExt()) {
+            attribs.ColorSpace = ST_WIN_COLORSPACE_SRGB;
         }
 
         const EGLint aWidth  = ANativeWindow_getWidth (myMaster.hWindowGl);
@@ -365,7 +369,7 @@ bool StWindowImpl::onAndroidInitWindow() {
     }
 
     myMaster.hWindowGl = myParentWin->getWindow();
-    myInitState = myMaster.glCreateContext(NULL, myRectNorm, attribs.GlColorSize, attribs.GlDepthSize, attribs.GlStencilSize, attribs.IsGlStereo, attribs.IsGlDebug);
+    myInitState = myMaster.glCreateContext(NULL, myRectNorm, attribs.GlColorSize, attribs.GlDepthSize, attribs.GlStencilSize, attribs.IsGlStereo, attribs.IsGlDebug, attribs.ColorSpace);
     if(myInitState != STWIN_INIT_SUCCESS) {
         return false;
     }
@@ -392,6 +396,10 @@ bool StWindowImpl::onAndroidInitWindow() {
         stError("Critical error - broken GL context!\nInvalid OpenGL driver?");
         myInitState = STWIN_ERROR_X_GLRC_CREATE;
         return false;
+    }
+    if(attribs.ColorSpace != ST_WIN_COLORSPACE_SRGB
+    && !myMaster.hRC->hasP3ColorspaceExt()) {
+        attribs.ColorSpace = ST_WIN_COLORSPACE_SRGB;
     }
     myInitState = STWIN_INIT_SUCCESS;
     return true;

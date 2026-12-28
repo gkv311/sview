@@ -330,13 +330,17 @@ bool StWindowImpl::x11Create() {
                                            attribs.GlDepthSize,
                                            attribs.GlStencilSize,
                                            attribs.IsGlStereo,
-                                           attribs.IsGlDebug);
+                                           attribs.IsGlDebug,
+                                           attribs.ColorSpace);
     if(isGlCtx != STWIN_INIT_SUCCESS) {
         myMaster.close();
         mySlave.close();
         myInitState = isGlCtx;
         return false;
     }
+
+    // the requested colorspace is not applied on Xlib backend yet - the drawable stays sRGB
+    attribs.ColorSpace = ST_WIN_COLORSPACE_SRGB;
 
     myGlContext = std::make_shared<StGLContext>(myResMgr);
     if(!myGlContext->stglInit()) {

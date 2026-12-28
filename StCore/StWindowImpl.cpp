@@ -269,6 +269,7 @@ StWindowImpl::StWindowImpl(const std::shared_ptr<StResourceManager>& theResMgr,
     attribs.GlColorSize    = 30;
     attribs.GlDepthSize    = 16;
     attribs.GlStencilSize  = 0;
+    attribs.ColorSpace     = ST_WIN_COLORSPACE_SRGB;
 #if defined(__ANDROID__)
     attribs.IsFullScreen   = true;
 #else
@@ -592,6 +593,9 @@ void StWindowImpl::getAttributes(StWinAttr* theAttributes) const {
                 anIter[1] = (StWinAttr )myBackend;
 #endif
                 break;
+            case StWinAttr_ColorSpace:
+                anIter[1] = (StWinAttr )attribs.ColorSpace;
+                break;
             default:
                 ST_DEBUG_LOG("UNKNOWN window attribute #" + anIter[0] + " requested");
                 break;
@@ -615,6 +619,9 @@ void StWindowImpl::setAttributes(const StWinAttr* theAttributes) {
                 break;
             case StWinAttr_GlColorSize:
                 attribs.GlColorSize = (int8_t )anIter[1];
+                break;
+            case StWinAttr_ColorSpace:
+                attribs.ColorSpace = (StWinColorSpace )anIter[1];
                 break;
             case StWinAttr_GlDepthSize:
                 attribs.GlDepthSize = (int8_t )anIter[1];

@@ -100,7 +100,10 @@ bool StWindowImpl::create() {
                                            attribs.GlDepthSize,
                                            attribs.GlStencilSize,
                                            attribs.IsGlStereo,
-                                           attribs.IsGlDebug);
+                                           attribs.IsGlDebug,
+                                           attribs.ColorSpace);
+    // the requested colorspace is not applied on WinAPI backend yet - the drawable stays sRGB
+    attribs.ColorSpace = ST_WIN_COLORSPACE_SRGB;
     myEventInitGl.set();
     myGlContext = std::make_shared<StGLContext>(myResMgr);
     if(!myGlContext->stglInit()) {

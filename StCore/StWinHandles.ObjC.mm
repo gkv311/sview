@@ -42,7 +42,8 @@ int StWinHandles::glCreateContext(StWinHandles*    theSlave,
                                   const int        theDepthSize,
                                   const int        theStencilSize,
                                   const bool       theIsQuadStereo,
-                                  const bool       theDebugCtx) {
+                                  const bool       theDebugCtx,
+                                  StWinColorSpace  theColorSpace) {
     return STWIN_INIT_SUCCESS;
 }
 

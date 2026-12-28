@@ -240,6 +240,7 @@ class StMoviePlayer : public StApplication {
         StHandle<StBoolParamNamed>    IsVSyncOn;         //!< flag to use VSync
         StHandle<StBoolParamNamed>    ToUseDeepColor;    //!< flag to use Deep Color
         StHandle<StBoolParamNamed>    StartMpris;        //!< to start MPRIS D-Bus or not
+        StHandle<StBoolParamNamed>    ToUseWideGamut;    //!< flag to use wide gamut (Display P3) output
         StHandle<StEnumParam>         StartWebUI;        //!< to start Web UI or not
         StHandle<StBoolParamNamed>    ToPrintWebErrors;  //!< print Web UI starting errors
         StHandle<StBoolParamNamed>    IsLocalWebUI;      //!< restrict remote access to 127.0.0.0

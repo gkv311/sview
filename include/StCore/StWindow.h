@@ -87,6 +87,15 @@ enum StWinBackend {
 };
 
 /**
+ * Colorspace of the OpenGL window drawable (wide gamut output).
+ */
+enum StWinColorSpace {
+    ST_WIN_COLORSPACE_SRGB, //!< standard sRGB drawable (default behavior)
+    ST_WIN_COLORSPACE_P3,   //!< Display P3 (D65) drawable - wide gamut output
+    ST_WIN_COLORSPACE_AUTO, //!< pick up automatically (wide gamut when supported)
+};
+
+/**
  * Window attributes.
  */
 enum StWinAttr {
@@ -105,6 +114,7 @@ enum StWinAttr {
     StWinAttr_ToAlignEven,         //!< boolean, align window position to even numbers, FALSE by default
     StWinAttr_ExclusiveFullScreen, //!< boolean, exclusive fullscreen mode, FALSE by default
     StWinAttr_WindowBackend,       //!< StWinBackend, window system backend, should be set BEFORE window creation
+    StWinAttr_ColorSpace,          //!< StWinColorSpace, colorspace of the OpenGL window drawable, should be set BEFORE window creation, sRGB by default
 };
 
 typedef struct tagStSlaveWindowCfg {
@@ -168,6 +178,12 @@ class StWindow {
      * @return true if OpenGL context was created with Depth Buffer (see StWinAttr_GlDepthSize)
      */
     ST_CPPEXPORT bool hasDepthBuffer() const;
+
+    /**
+     * @return colorspace of the OpenGL window drawable actually applied by the backend
+     * (the requested one could be unsupported and fall back to sRGB)
+     */
+    ST_CPPEXPORT StWinColorSpace getColorSpace() const;
 
     /**
      * Setup window attributes.

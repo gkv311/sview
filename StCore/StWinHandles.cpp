@@ -208,6 +208,35 @@ bool StWinGlrc::makeCurrent(EGLSurface theSurface) {
     return eglMakeCurrent(myEglDisplay, theSurface, theSurface, aCtx) == EGL_TRUE;
 }
 
+// for EGL_KHR_gl_colorspace / EGL_EXT_gl_colorspace_display_p3
+#define ST_EGL_GL_COLORSPACE_KHR               0x309D
+#define ST_EGL_GL_COLORSPACE_DISPLAY_P3_EXT    0x3313
+
+static const EGLint THE_EGL_COLORSPACE_P3_ATTRIBS[] = {
+    ST_EGL_GL_COLORSPACE_KHR, ST_EGL_GL_COLORSPACE_DISPLAY_P3_EXT,
+    EGL_NONE
+};
+
+bool StWinGlrc::hasP3ColorspaceExt() const {
+    const char* anEglExts = eglQueryString(myEglDisplay, EGL_EXTENSIONS);
+    return StGLContext::stglCheckExtension(anEglExts, "EGL_KHR_gl_colorspace")
+        && StGLContext::stglCheckExtension(anEglExts, "EGL_EXT_gl_colorspace_display_p3");
+}
+
+const EGLint* StWinGlrc::colorspaceAttribs(StWinColorSpace theColorSpace) const {
+    if(theColorSpace == ST_WIN_COLORSPACE_SRGB) {
+        return NULL;
+    }
+    if(!hasP3ColorspaceExt()) {
+        if(theColorSpace == ST_WIN_COLORSPACE_P3) {
+            ST_ERROR_LOG("EGL, Display P3 output colorspace is unsupported by driver");
+        }
+        return NULL;
+    }
+    ST_DEBUG_LOG("EGL, Display P3 output colorspace is applied");
+    return THE_EGL_COLORSPACE_P3_ATTRIBS;
+}
+
 #endif
 
 #if defined(_WIN32)
@@ -471,7 +500,8 @@ int StWinHandles::glCreateContext(StWinHandles*    theSlave,
                                   const int        theDepthSize,
                                   const int        theStencilSize,
                                   const bool       theIsQuadStereo,
-                                  const bool       theDebugCtx) {
+                                  const bool       theDebugCtx,
+                                  StWinColorSpace  theColorSpace) {
     (void )theRect;
 #ifdef _WIN32
     ThreadGL = StThread::getCurrentThreadId();
@@ -615,6 +645,9 @@ int StWinHandles::glCreateContext(StWinHandles*    theSlave,
 
     ST_GL_ERROR_CHECK(hRC->makeCurrent(hDC),
                       STWIN_ERROR_WIN32_GLRC_ACTIVATE, "WinAPI, Can't activate Master GL Rendering Context");
+    if(theColorSpace != ST_WIN_COLORSPACE_SRGB) {
+        ST_DEBUG_LOG("WinAPI, output colorspace switching is unsupported");
+    }
     return STWIN_INIT_SUCCESS;
 #elif defined(__linux__)
     (void )theColorSize;
@@ -638,6 +671,9 @@ int StWinHandles::glCreateContext(StWinHandles*    theSlave,
 #endif
 
 #if defined(ST_HAVE_WAYLAND)
+    if(theColorSpace != ST_WIN_COLORSPACE_SRGB) {
+        ST_DEBUG_LOG("EGL, output colorspace switching is unsupported on Wayland backend");
+    }
     eglSurface = eglCreateWindowSurface(hRC->getDisplay(), hRC->getConfig(), (EGLNativeWindowType )hWlEglWindow.get(), NULL);
     if (theSlave != nullptr) {
         // Similarly to GLX path, use a separated context with shared resources
@@ -647,10 +683,11 @@ int StWinHandles::glCreateContext(StWinHandles*    theSlave,
                                       hRC->getEglContext());
         theSlave->eglSurface = eglCreateWindowSurface(hRC->getDisplay(), hRC->getConfig(), (EGLNativeWindowType )theSlave->hWlEglWindow.get(), NULL);
 #else
-    eglSurface = eglCreateWindowSurface(hRC->getDisplay(), hRC->getConfig(), hWindowGl, NULL);
+    const EGLint* aColorspaceAttribs = hRC->colorspaceAttribs(theColorSpace);
+    eglSurface = eglCreateWindowSurface(hRC->getDisplay(), hRC->getConfig(), hWindowGl, aColorspaceAttribs);
     if(theSlave != NULL) {
         theSlave->hRC = hRC;
-        theSlave->eglSurface = eglCreateWindowSurface(hRC->getDisplay(), hRC->getConfig(), theSlave->hWindowGl, NULL);
+        theSlave->eglSurface = eglCreateWindowSurface(hRC->getDisplay(), hRC->getConfig(), theSlave->hWindowGl, aColorspaceAttribs);
 #endif
 
         // bind the rendering context to the window
@@ -677,6 +714,9 @@ int StWinHandles::glCreateContext(StWinHandles*    theSlave,
     hRC = new StWinGlrc(stXDisplay, theDebugCtx);
     ST_GL_ERROR_CHECK(hRC->isValid(),
                       STWIN_ERROR_X_GLRC_CREATE, "GLX, could not create rendering context for Master");
+    if(theColorSpace != ST_WIN_COLORSPACE_SRGB) {
+        ST_DEBUG_LOG("GLX, output colorspace switching is unsupported");
+    }
     if(theSlave != NULL) {
         // It seems that glxMakeCurrent() invalidates GL_BACK contents
         // or GLXContext reuses the same buffers when attached to another Drawable.

@@ -74,6 +74,10 @@ bool StWindow::hasDepthBuffer() const {
     return myWin->hasDepthBuffer();
 }
 
+StWinColorSpace StWindow::getColorSpace() const {
+    return myWin->getColorSpace();
+}
+
 void StWindow::getAttributes(StWinAttr* theAttributes) const {
     myWin->getAttributes(theAttributes);
 }

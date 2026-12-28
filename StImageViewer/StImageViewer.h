@@ -156,6 +156,7 @@ class StImageViewer : public StApplication {
         StHandle<StBoolParamNamed>    IsExclusiveFullScreen; //!< exclusive fullscreen mode
         StHandle<StBoolParamNamed>    IsVSyncOn;        //!< flag to use VSync
         StHandle<StBoolParamNamed>    ToUseDeepColor;   //!< flag to use Deep Color
+        StHandle<StBoolParamNamed>    ToUseWideGamut;   //!< flag to use wide gamut (Display P3) output
         StHandle<StBoolParamNamed>    ToOpenLast;       //!< option to open last file from recent list by default
         StHandle<StBoolParamNamed>    ToSaveRecent;     //!< load/save recent file
         StString                      lastFolder;       //!< laster folder used to open / save file

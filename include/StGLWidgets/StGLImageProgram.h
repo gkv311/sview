@@ -18,7 +18,7 @@
 /**
  * GLSL program for Image Region widget.
  */
-class StGLImageProgram : public StGLProgramMatrix<1, 6, StGLMeshProgram> {
+class StGLImageProgram : public StGLProgramMatrix<1, 7, StGLMeshProgram> {
 
         public:
 
@@ -47,6 +47,7 @@ class StGLImageProgram : public StGLProgramMatrix<1, 6, StGLMeshProgram> {
         FragSection_GetTexCoords, //!< EAC texture coordinates correction
         FragSection_ToRgb,        //!< color conversion
         FragSection_Correct,      //!< color correction
+        FragSection_OutGamut,     //!< output gamut conversion (drawable colorspace)
         FragSection_Gamma,        //!< gamma correction
         FragSection_NB
     };
@@ -105,6 +106,17 @@ class StGLImageProgram : public StGLProgramMatrix<1, 6, StGLMeshProgram> {
     };
 
     /**
+     * Output gamut options in GLSL Fragment Shader - conversion of linear light
+     * into the colorspace of the window drawable. Display P3 shares the sRGB
+     * transfer function, so only the primaries differ.
+     */
+    enum FragOutGamut {
+        FragOutGamut_Off = 0, //!< pass-through, drawable is sRGB
+        FragOutGamut_P3,      //!< sRGB -> Display P3 (D65) primaries
+        FragOutGamut_NB
+    };
+
+    /**
      * Texture coordinates EAC correction options in GLSL Fragment Shader.
      */
     enum FragTexEAC {
@@ -142,6 +154,15 @@ class StGLImageProgram : public StGLProgramMatrix<1, 6, StGLMeshProgram> {
                                          GLfloat theMaxLuminance);
 
     /**
+     * Set the output gamut conversion matrix (rows of 3x3 linear-light matrix).
+     * Ignored if the active fragment shader has no uOutGamut uniform.
+     */
+    ST_CPPEXPORT void setOutGamutMatrix(StGLContext&    theCtx,
+                                        const StGLVec3& theRowR,
+                                        const StGLVec3& theRowG,
+                                        const StGLVec3& theRowB);
+
+    /**
      * Set YUV->RGB conversion coefficients as uniforms:
      * - uYuvMatrix: 3x3 conversion matrix rows;
      * - uYuvParams: (x) range bit scale, (y) luma scale, (z) luma offset, (w) chroma center.
@@ -170,7 +191,8 @@ class StGLImageProgram : public StGLProgramMatrix<1, 6, StGLMeshProgram> {
                            const FragGetColor           theFilter,
                            const FragTexEAC theTexCoord = FragTexEAC_Off,
                            const StImage::ImgColorMatrix theColorMatrix = StImage::ImgMatrix_Unknown,
-                           const StImage::ImgColorTransfer theColorTransfer = StImage::ImgTrc_Unknown);
+                           const StImage::ImgColorTransfer theColorTransfer = StImage::ImgTrc_Unknown,
+                           const FragOutGamut           theOutGamut = FragOutGamut_Off);
 
         public: //!< Properties
 
@@ -209,6 +231,7 @@ class StGLImageProgram : public StGLProgramMatrix<1, 6, StGLMeshProgram> {
     StGLVarLocation uniColorProcessingLoc;
     StGLVarLocation uniGammaLoc;
     StGLVarLocation uniHdrMaxLumLoc;
+    StGLVarLocation uniOutGamutLoc;
     StGLVarLocation uniYuvMatrixLoc;
     StGLVarLocation uniYuvParamsLoc;
 

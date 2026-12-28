@@ -84,6 +84,7 @@ class StWindowImpl {
     ST_LOCAL const StString& getTitle() const { return myWindowTitle; }
     ST_LOCAL void setTitle(const StString& theTitle);
     ST_LOCAL bool hasDepthBuffer() const { return attribs.GlDepthSize != 0; }
+    ST_LOCAL StWinColorSpace getColorSpace() const { return attribs.ColorSpace; }
     ST_LOCAL void getAttributes(StWinAttr* theAttributes) const;
     ST_LOCAL void setAttributes(const StWinAttr* theAttributes);
     ST_LOCAL bool isActive() const { return myIsActive; }
@@ -613,6 +614,7 @@ class StWindowImpl {
         int8_t     GlColorSize;        //!< OpenGL Color Buffer size
         int8_t     GlDepthSize;        //!< OpenGL Depth Buffer size
         int8_t     GlStencilSize;      //!< OpenGL Stencil Buffer size
+        StWinColorSpace ColorSpace;    //!< colorspace of the OpenGL window drawable
         bool       IsFullScreen;       //!< to show in fullscreen mode
         bool       IsExclusiveFullScr; //!< use exclusive fullscreen mode (improve performance, prevent other applications)
         bool       IsHidden;           //!< to hide the window

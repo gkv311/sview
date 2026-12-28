@@ -304,6 +304,53 @@ class StColorSpace {
     }
 
     /**
+     * Fill rows of the linear-light sRGB -> Display P3 (D65) conversion matrix
+     * (D65 white preserving).
+     */
+    ST_LOCAL static void getSrgbToP3Matrix(StVec3<double>& theRowR,
+                                           StVec3<double>& theRowG,
+                                           StVec3<double>& theRowB) {
+        theRowR = StVec3<double>(0.822462, 0.177538, 0.0);
+        theRowG = StVec3<double>(0.033194, 0.966806, 0.0);
+        theRowB = StVec3<double>(0.017083, 0.072397, 0.910520);
+    }
+
+    /**
+     * Fill rows of the linear-light Display P3 (D65) -> sRGB conversion matrix
+     * (D65 white preserving); inverse of getSrgbToP3Matrix().
+     */
+    ST_LOCAL static void getP3ToSrgbMatrix(StVec3<double>& theRowR,
+                                           StVec3<double>& theRowG,
+                                           StVec3<double>& theRowB) {
+        theRowR = StVec3<double>( 1.224940, -0.224940, 0.0);
+        theRowG = StVec3<double>(-0.042057,  1.042057, 0.0);
+        theRowB = StVec3<double>(-0.019638, -0.078636, 1.098274);
+    }
+
+    /**
+     * sRGB -> Display P3 (D65) conversion of linear light (D65 white preserving).
+     * Applied when the OpenGL window colorspace is switched to Display P3,
+     * so that the sRGB content keeps its appearance on a wider gamut drawable.
+     * Display P3 shares the sRGB transfer function - only the primaries differ.
+     * CPU reference of the gamut mapping GLSL part.
+     */
+    ST_LOCAL static StVec3<double> gamutSrgbToP3(const StVec3<double>& theColor) {
+        StVec3<double> aRowR, aRowG, aRowB;
+        getSrgbToP3Matrix(aRowR, aRowG, aRowB);
+        return StVec3<double>(aRowR.dot(theColor), aRowG.dot(theColor), aRowB.dot(theColor));
+    }
+
+    /**
+     * Display P3 (D65) -> sRGB conversion of linear light (D65 white preserving);
+     * inverse of gamutSrgbToP3().
+     */
+    ST_LOCAL static StVec3<double> gamutP3ToSrgb(const StVec3<double>& theColor) {
+        StVec3<double> aRowR, aRowG, aRowB;
+        getP3ToSrgbMatrix(aRowR, aRowG, aRowB);
+        return StVec3<double>(aRowR.dot(theColor), aRowG.dot(theColor), aRowB.dot(theColor));
+    }
+
+    /**
      * Clamp the vector components into [0;1].
      */
     ST_LOCAL static StVec3<double> compClamp01(const StVec3<double>& theVec) {

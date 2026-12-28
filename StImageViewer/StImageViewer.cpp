@@ -130,6 +130,7 @@ void StImageViewer::updateStrings() {
     params.IsExclusiveFullScreen->setName(tr(MENU_EXCLUSIVE_FULLSCREEN));
     params.IsVSyncOn->setName(tr(MENU_VSYNC));
     params.ToUseDeepColor->setName(tr(OPTION_USE_DEEP_COLOR));
+    params.ToUseWideGamut->setName(stCString("Wide color gamut (Display P3)"));
     params.ToOpenLast->setName(tr(OPTION_OPEN_LAST_ON_STARTUP));
     params.ToSaveRecent->setName(stCString("Remember recent file"));
     params.TargetFps->setName(stCString("FPS Target"));
@@ -218,6 +219,10 @@ StImageViewer::StImageViewer(const std::shared_ptr<StResourceManager>& theResMgr
 #if defined(__ANDROID__)
     params.ToUseDeepColor->setValue(false);
 #endif
+    params.ToUseWideGamut = new StBoolParamNamed(false, stCString("wideGamut"));
+#if defined(__APPLE__)
+    params.ToUseWideGamut->setValue(true);
+#endif
     params.ToOpenLast   = new StBoolParamNamed(false, stCString("toOpenLast"));
     params.ToSaveRecent = new StBoolParamNamed(false, stCString("toSaveRecent"));
     params.imageLib = StImageFile::ST_LIBAV,
@@ -251,6 +256,7 @@ StImageViewer::StImageViewer(const std::shared_ptr<StResourceManager>& theResMgr
     mySettings->loadParam (params.IsExclusiveFullScreen);
     mySettings->loadParam (params.IsVSyncOn);
     mySettings->loadParam (params.ToUseDeepColor);
+    mySettings->loadParam (params.ToUseWideGamut);
     mySettings->loadParam (params.ToShowPlayList);
     mySettings->loadParam (params.ToShowAdjustImage);
 
@@ -273,6 +279,8 @@ StImageViewer::StImageViewer(const std::shared_ptr<StResourceManager>& theResMgr
     // no need in Depth buffer
     const StWinAttr anAttribs[] = {
         StWinAttr_GlColorSize,   (StWinAttr )(params.ToUseDeepColor->getValue() ? 30 : 24),
+        StWinAttr_ColorSpace,    (StWinAttr )(params.ToUseWideGamut->getValue()
+                                              ? ST_WIN_COLORSPACE_P3 : ST_WIN_COLORSPACE_SRGB),
         StWinAttr_GlDepthSize,   (StWinAttr )0,
         StWinAttr_GlStencilSize, (StWinAttr )0,
         StWinAttr_NULL
@@ -478,6 +486,7 @@ void StImageViewer::saveAllParams() {
         mySettings->saveParam (params.IsExclusiveFullScreen);
         mySettings->saveParam (params.IsVSyncOn);
         mySettings->saveParam (params.ToUseDeepColor);
+        mySettings->saveParam (params.ToUseWideGamut);
         mySettings->saveParam (params.ToShowPlayList);
         mySettings->saveParam (params.ToShowAdjustImage);
         if(myToSaveSrcFormat) {
@@ -581,6 +590,11 @@ bool StImageViewer::createGui() {
     int32_t loadedSepRot = 0;
     mySettings->loadInt32(ST_SETTING_SEP_ROT, loadedSepRot);
     myGUI->myImage->params.SeparationRot->setValue(0.01f * loadedSepRot);
+
+    // align content output transform with the drawable colorspace resolved by the backend
+    myGUI->myImage->setOutGamut(myWindow->getColorSpace() == ST_WIN_COLORSPACE_P3
+                                ? StGLImageProgram::FragOutGamut_P3
+                                : StGLImageProgram::FragOutGamut_Off);
 
     // initialize frame region early to show dedicated error description
     if(!myGUI->myImage->stglInit()) {

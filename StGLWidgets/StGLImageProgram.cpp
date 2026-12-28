@@ -117,6 +117,18 @@ void StGLImageProgram::registerFragments(const StGLContext& theCtx) {
         "    color = pow(color, uGamma);\n"
         "}\n\n");
 
+    // output gamut conversion (drawable colorspace):
+    // Display P3 shares the sRGB transfer function - only the primaries differ,
+    // hence the signal is decoded into linear light, converted by 3x3 matrix
+    // and re-encoded with the same transfer function
+    registerFragmentShaderPart(FragSection_OutGamut, FragOutGamut_Off,
+        "void applyOutGamut(inout vec4 color) {}\n\n");
+    registerFragmentShaderPart(FragSection_OutGamut, FragOutGamut_P3,
+        "uniform mat3 uOutGamut;\n"
+        "void applyOutGamut(inout vec4 color) {\n"
+        "    color.rgb = pow(clamp(uOutGamut * pow(clamp(color.rgb, vec3(0.0), vec3(1.0)), vec3(2.2)), vec3(0.0), vec3(1.0)), vec3(1.0 / 2.2));\n"
+        "}\n\n");
+
     // equiangular cubemap texture coordinates correction
     registerFragmentShaderPart(FragSection_GetTexCoords, FragTexEAC_Off,
                                "vec3 getTexCoords(in vec3 theCoords, in vec4 theClamp) { return theCoords; }\n\n");
@@ -403,6 +415,7 @@ void StGLImageProgram::registerFragments(const StGLContext& theCtx) {
        "vec4 getColor(in vec3 texCoord);\n"
        "void convertToRGB(inout vec4 theColor, in vec3 theTexUVCoord, in vec3 texCoordA);\n"
        "void applyCorrection(inout vec4 theColor);\n"
+       "void applyOutGamut(inout vec4 theColor);\n"
        "void applyGamma(inout vec4 theColor);\n"
 
        "void main(void) {\n"
@@ -416,6 +429,8 @@ void StGLImageProgram::registerFragments(const StGLContext& theCtx) {
        "    convertToRGB(aColor, aTexCoordUV, aTexCoordA);\n"
             // color processing (saturation, brightness, etc)
        "    applyCorrection(aColor);\n"
+            // convert into the output drawable colorspace (e.g. Display P3)
+       "    applyOutGamut(aColor);\n"
             // gamma correction
        "    applyGamma(aColor);\n"
        "    gl_FragColor = aColor;\n"
@@ -459,6 +474,20 @@ void StGLImageProgram::setCubeTextureFlipZ(StGLContext& theCtx,
 void StGLImageProgram::setHdrMaxLuminance(StGLContext& theCtx,
                                           GLfloat theMaxLuminance) {
     theCtx.core20fwd->glUniform1f(uniHdrMaxLumLoc, theMaxLuminance);
+}
+
+void StGLImageProgram::setOutGamutMatrix(StGLContext&    theCtx,
+                                         const StGLVec3& theRowR,
+                                         const StGLVec3& theRowG,
+                                         const StGLVec3& theRowB) {
+    // GLSL mat3 is uploaded by columns (transpose flag must be GL_FALSE within OpenGL ES),
+    // while the conversion matrix is passed here by rows
+    GLfloat aMat3[9] = {
+        theRowR.x(), theRowG.x(), theRowB.x(),
+        theRowR.y(), theRowG.y(), theRowB.y(),
+        theRowR.z(), theRowG.z(), theRowB.z(),
+    };
+    theCtx.core20fwd->glUniformMatrix3fv(uniOutGamutLoc, 1, GL_FALSE, aMat3);
 }
 
 void StGLImageProgram::setYuvColorParams(StGLContext&    theCtx,
@@ -539,7 +568,8 @@ bool StGLImageProgram::init(StGLContext&                 theCtx,
                             const FragGetColor           theFilter,
                             const FragTexEAC theTexCoord,
                             const StImage::ImgColorMatrix theColorMatrix,
-                            const StImage::ImgColorTransfer theColorTransfer) {
+                            const StImage::ImgColorTransfer theColorTransfer,
+                            const FragOutGamut           theOutGamut) {
     registerFragments(theCtx);
 
     // re-configure shader parts when required
@@ -551,6 +581,7 @@ bool StGLImageProgram::init(StGLContext&                 theCtx,
                                       params.brightness->isDefaultValue()
                                    && params.saturation->isDefaultValue()
                                    && hasNoColorScale() ? FragCorrect_Off : FragCorrect_On) || isChanged;
+    isChanged = setFragmentShaderPart(theCtx, FragSection_OutGamut, theOutGamut) || isChanged;
     int aToRgb = getColorShader(theColorModel, theColorScale, theColorMatrix, theColorTransfer);
     if(aToRgb >= FragToRgb_FromYuv
     && theFilter == FragGetColor_Cubemap) {
@@ -579,6 +610,7 @@ bool StGLImageProgram::init(StGLContext&                 theCtx,
         uniHdrMaxLumLoc       = myActiveProgram->getUniformLocation(theCtx, "uHdrMaxLum");
         uniYuvMatrixLoc       = myActiveProgram->getUniformLocation(theCtx, "uYuvMatrix");
         uniYuvParamsLoc       = myActiveProgram->getUniformLocation(theCtx, "uYuvParams");
+        uniOutGamutLoc        = myActiveProgram->getUniformLocation(theCtx, "uOutGamut");
         myActiveProgram->atrVVertexLoc  = myActiveProgram->getAttribLocation(theCtx, "vVertex");
         myActiveProgram->atrVTCoordLoc  = myActiveProgram->getAttribLocation(theCtx, "vTexCoord");
         myActiveProgram->atrVNormalLoc  = myActiveProgram->getAttribLocation(theCtx, "vNormal");

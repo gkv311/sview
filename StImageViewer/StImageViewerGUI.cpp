@@ -820,6 +820,9 @@ void StImageViewerGUI::doMobileSettings(const size_t ) {
     aParams.push_back(myPlugin->params.IsExclusiveFullScreen);
 #endif
     aParams.push_back(myPlugin->params.ToUseDeepColor);
+#if defined(__APPLE__) || defined(__ANDROID__)
+    aParams.push_back(myPlugin->params.ToUseWideGamut);
+#endif
     if(isMobile()) {
         //aParams.push_back(myPlugin->params.ToHideStatusBar);
         aParams.push_back(myPlugin->params.ToHideNavBar);

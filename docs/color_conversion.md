@@ -231,3 +231,34 @@ converted color by a 4x4 matrix assembled as
 - the per-channel scale supports de-anaglyph processing.
 
 `applyGamma()` then applies `pow(color, 1/gamma)` with the user gamma value.
+
+Output gamut (Display P3)
+-------------------------
+
+When the OpenGL window drawable is switched from sRGB to Display P3 (D65)
+colorspace (`NSColorSpace` on macOS, `EGL_EXT_gl_colorspace_display_p3` on
+Android), the framebuffer is interpreted with P3 primaries instead of sRGB.
+Display P3 shares the sRGB transfer function, so only the primaries differ
+and the content keeps its appearance after a primary change of linear light.
+
+The shader stage `applyOutGamut()` sits between user color correction and
+gamma adjustment (content-level adjustments stay defined on the source
+signal; the output gamut is an output-encoding property):
+
+    linear = pow(clamp(color.rgb, 0, 1), 2.2);
+    color.rgb = pow(clamp(uOutGamut * linear, 0, 1), 1 / 2.2);
+
+`uOutGamut` is the 3x3 linear-light sRGB -> Display P3 (D65) matrix
+(`StColorSpace::getSrgbToP3Matrix()`, rows sum to 1.0, D65 white preserved):
+
+     0.822462  0.177538  0.0
+     0.033194  0.966806  0.0
+     0.017083  0.072397  0.910520
+
+The sRGB gamut is fully contained within Display P3, so in-gamut content
+maps without clipping. The CPU reference helpers are
+`StColorSpace::gamutSrgbToP3()` / `gamutP3ToSrgb()`; the inverse matrix is
+`getP3ToSrgbMatrix()`. The 2.2 decode/encode exponents follow the same
+convention as the HDR chain gamma (the SDR signal is treated as gamma 2.2
+encoded; decode/encode cancel apart from the matrix, so no additional
+transfer conversion is introduced).
