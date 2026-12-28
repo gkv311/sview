@@ -19,6 +19,7 @@
 
 #include <cmath>
 #include <vector>
+#include <unistd.h>
 
 #include "../share/sView/icons/menu.xpm"
 
@@ -46,6 +47,14 @@ Bool StWindowImpl::stXWaitMapped(Display* theDisplay,
     (void)theDisplay;
     return (theEvent->type        == MapNotify)
         && (theEvent->xmap.window == (Window )theArg);
+}
+
+Bool StWindowImpl::stXWaitSelectionNotify(Display* theDisplay,
+                                          XEvent*  theEvent,
+                                          char*    theArg) {
+    (void)theDisplay;
+    return (theEvent->type == SelectionNotify)
+        && (theEvent->xselection.property == (Atom )theArg);
 }
 
 namespace {
@@ -891,7 +900,7 @@ void StWindowImpl::x11ProcessEvents() {
                 aReply.requestor = aRequest.requestor;
                 aReply.selection = aRequest.selection;
                 aReply.property  = aRequest.property;
-                aReply.target    = None;
+                aReply.target    = aRequest.target;
                 aReply.time      = aRequest.time;
                 if(aRequest.target == aDisplay->XA_TARGETS) {
                     //ST_DEBUG_LOG("SelectionRequest(XA_TARGETS)");
@@ -911,6 +920,13 @@ void StWindowImpl::x11ProcessEvents() {
 
                 XSendEvent(aDisplay->hDisplay, aRequest.requestor, False, NoEventMask, (XEvent* )&aReply);
                 XFlush(aDisplay->hDisplay);
+                break;
+            }
+            case SelectionClear: {
+                // another client took the selection ownership - drop our cached copy
+                if(myXEvent.xselectionclear.selection == aDisplay->XA_CLIPBOARD) {
+                    myTextToCopy = "";
+                }
                 break;
             }
             case DestroyNotify: {
@@ -1129,10 +1145,36 @@ bool StWindowImpl::x11FromClipboard(StString& theText) {
     if (anOwner == myMaster.hWindowGl && !myTextToCopy.isEmpty()) {
         theText = myTextToCopy;
         return true;
+    } else if (anOwner == None) {
+        return false;
     }
 
-    // TODO request text from foreign selection owner via XConvertSelection
-    (void)theText;
+    // request text from the foreign selection owner and wait for the reply
+    const Atom aProp = XInternAtom(aDisplay->hDisplay, "ST_CLIPBOARD", False);
+    XConvertSelection(aDisplay->hDisplay, aDisplay->XA_CLIPBOARD,
+                      aDisplay->XA_UTF8_STRING, aProp, myMaster.hWindowGl, CurrentTime);
+    XFlush(aDisplay->hDisplay);
+
+    XEvent anEvent;
+    const int aWaitLoopsNb = 1000; // up to ~1 second - local server should reply almost instantly
+    for (int aWaitIter = 0; aWaitIter < aWaitLoopsNb; ++aWaitIter) {
+        if (XCheckIfEvent(aDisplay->hDisplay, &anEvent,
+                          stXWaitSelectionNotify, (char* )aProp)) {
+            if (anEvent.xselection.property == None) {
+                return false; // owner refused the conversion
+            }
+            const Property aProperty = aDisplay->readProperty(myMaster.hWindowGl, aProp);
+            XDeleteProperty(aDisplay->hDisplay, myMaster.hWindowGl, aProp);
+            if ((aProperty.type == aDisplay->XA_UTF8_STRING || aProperty.type == XA_STRING)
+            &&  aProperty.nitems > 0) {
+                theText = StString((const char* )aProperty.data, (size_t )aProperty.nitems);
+                return true;
+            }
+            return false;
+        }
+        usleep(1000);
+    }
+    ST_DEBUG_LOG("X11 clipboard - no reply from selection owner");
     return false;
 }
 

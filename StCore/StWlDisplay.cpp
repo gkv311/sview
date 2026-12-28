@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cstdarg>
+#include <csignal>
 #include <cstdio>
 #include <cstring>
 #include <poll.h>
@@ -154,6 +155,10 @@ bool StWlDisplay::probeServer(bool& theHasDecorations) {
 
 bool StWlDisplay::open() {
     close();
+
+    // clipboard data is served via pipes - the requesting client might die before
+    // reading the whole content; ignore SIGPIPE so that ::write() just returns EPIPE
+    ::signal(SIGPIPE, SIG_IGN);
 
     wl_log_set_handler_client([](const char* theFormat, va_list theArgList) {
         char aBuffer[1024] = {};

@@ -132,9 +132,11 @@ void StXDisplay::initAtoms() {
     // This is a meta-format for data to be "pasted" in to.
     // Requesting this format acquires a list of possible
     // formats from the application which copied the data.
-    XA_TARGETS       = XInternAtom(hDisplay, "TARGETS",        True);
-    XA_COMPOUND_TEXT = XInternAtom(hDisplay, "COMPOUND_TEXT",  True);
-    XA_UTF8_STRING   = XInternAtom(hDisplay, "UTF8_STRING",    True);
+    // XInternAtom(False) creates the atom if missing - XA_UTF8_STRING/XA_TARGETS/XA_COMPOUND_TEXT
+    // do not exist on a fresh X server until some client creates them, and are required for clipboard
+    XA_TARGETS       = XInternAtom(hDisplay, "TARGETS",        False);
+    XA_COMPOUND_TEXT = XInternAtom(hDisplay, "COMPOUND_TEXT",  False);
+    XA_UTF8_STRING   = XInternAtom(hDisplay, "UTF8_STRING",    False);
     XA_CLIPBOARD     = XInternAtom(hDisplay, "CLIPBOARD",      False);
 }
 

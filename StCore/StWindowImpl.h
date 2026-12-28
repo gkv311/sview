@@ -193,6 +193,9 @@ class StWindowImpl {
     ST_LOCAL static Bool stXWaitMapped(Display* theDisplay,
                                        XEvent*  theEvent,
                                        char*    theArg);
+    ST_LOCAL static Bool stXWaitSelectionNotify(Display* theDisplay,
+                                                XEvent*  theEvent,
+                                                char*    theArg);
   #endif
 #endif
 
