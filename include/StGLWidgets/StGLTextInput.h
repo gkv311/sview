@@ -96,6 +96,14 @@ class StGLTextInput : public StGLTextArea {
     ST_LOCAL size_t charIndexAtPoint(const StPointD_t& thePointZo);
 
     /**
+     * Compute boundaries of the run of similar characters (word or whitespace gap)
+     * containing the character at specified index.
+     */
+    ST_LOCAL void getWordRangeAt(size_t  theIndex,
+                                 size_t& theRangeFrom,
+                                 size_t& theRangeTo);
+
+    /**
      * Compute X offset (in pixels) of specified character index
      * basing on the font advances.
      */
@@ -106,6 +114,10 @@ class StGLTextInput : public StGLTextArea {
     size_t myCursorPos    = 0;    //!< cursor position as character index
     size_t mySelectAnchor = 0;    //!< selection anchor as character index
     bool   myIsSelecting  = false; //!< mouse selection drag in progress
+
+    double     myLastClickTime  = 0.0; //!< time of the previous click for multi-click detection
+    StPointD_t myLastClickPoint;       //!< position of the previous click
+    size_t     myClickCount     = 0;   //!< consecutive clicks at the same place counter
 
     StGLVec4         mySelectionColor; //!< selection quad color
     StGLVertexBuffer mySelVertBuf;     //!< vertex buffer for selection quad

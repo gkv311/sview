@@ -16,6 +16,16 @@
 
 #include <StCore/StEvent.h>
 
+namespace {
+
+    static bool isSeparator(stUtf32_t theChar) {
+        return theChar == ' ' || theChar == '\t'
+            || theChar == '\x0D' || theChar == '\x0A'
+            || theChar == '/' || theChar == '\\';
+    }
+
+}
+
 StGLTextInput::StGLTextInput(StGLWidget* theParent,
                              const int theLeft, const int theTop,
                              const StGLCorner theCorner,
@@ -136,6 +146,45 @@ size_t StGLTextInput::charIndexAtPoint(const StPointD_t& thePointZo) {
     return aLen;
 }
 
+void StGLTextInput::getWordRangeAt(size_t  theIndex,
+                                   size_t& theRangeFrom,
+                                   size_t& theRangeTo) {
+    const StString& aText = getText();
+    const size_t aLen = aText.getLength();
+    theRangeFrom = theRangeTo = stMin(theIndex, aLen);
+    if (theIndex >= aLen) {
+        return;
+    }
+
+    // find the character class (word / whitespace) at the requested index
+    stUtf32_t aCharAt = 0;
+    size_t aCharId = 0;
+    for (StUtf8Iter anIter(aText.toCString()); *anIter != 0; ++anIter, ++aCharId) {
+        if (aCharId == theIndex) {
+            aCharAt = *anIter;
+            break;
+        }
+    }
+    const bool isWs = isSeparator(aCharAt);
+
+    // expand the run boundaries within a single pass over the string
+    bool isToSet = false;
+    aCharId = 0;
+    for (StUtf8Iter anIter(aText.toCString()); *anIter != 0; ++anIter, ++aCharId) {
+        if (aCharId < theIndex) {
+            if (isSeparator(*anIter) != isWs) {
+                theRangeFrom = aCharId + 1;
+            }
+        } else if (!isToSet && isSeparator(*anIter) != isWs) {
+            theRangeTo = aCharId;
+            isToSet = true;
+        }
+    }
+    if (!isToSet) {
+        theRangeTo = aLen;
+    }
+}
+
 StString StGLTextInput::getSelectedText() const {
     const size_t aFrom = stMin(myCursorPos, mySelectAnchor);
     const size_t aTo   = stMax(myCursorPos, mySelectAnchor);
@@ -212,9 +261,42 @@ bool StGLTextInput::tryClick(const StClickEvent& theEvent,
     }
 
     getRoot()->setFocus(this);
-    myIsSelecting = true;
-    myCursorPos    = charIndexAtPoint(StPointD_t(theEvent.PointX, theEvent.PointY));
+
+    // classify consecutive clicks at the same place
+    // (double click selects the word, triple click selects the whole line)
+    const StPointD_t aPointZo(theEvent.PointX, theEvent.PointY);
+    if (myLastClickTime > 0.0
+    && theEvent.Time >= myLastClickTime
+    && (theEvent.Time - myLastClickTime) <= 0.4) {
+        const StRectI_t aRootRectPx = myRoot->getRectPx();
+        const double aDx = (theEvent.PointX - myLastClickPoint.x()) * double(aRootRectPx.width());
+        const double aDy = (theEvent.PointY - myLastClickPoint.y()) * double(aRootRectPx.height());
+        const double aGapPx = double(myRoot->scale(3));
+        if ((aDx * aDx + aDy * aDy) <= aGapPx * aGapPx) {
+            myClickCount += 1;
+        } else {
+            myClickCount = 1;
+        }
+    } else {
+        myClickCount = 1;
+    }
+    myLastClickTime  = theEvent.Time;
+    myLastClickPoint = aPointZo;
+
+    myCursorPos    = charIndexAtPoint(aPointZo);
     mySelectAnchor = myCursorPos;
+    if (myClickCount == 2) {
+        // double click - select the word (or whitespace gap) under the cursor
+        size_t aFrom = 0;
+        size_t aTo   = 0;
+        getWordRangeAt(myCursorPos, aFrom, aTo);
+        mySelectAnchor = aFrom;
+        myCursorPos    = aTo;
+    } else if (myClickCount >= 3) {
+        // triple click - select the entire line (the whole text for single-line input)
+        selectAll();
+    }
+    myIsSelecting = (myClickCount <= 1); // drag selection is meaningful only for a single click
     setClicked(theEvent.Button, true);
     theIsItemClicked = true;
     return true;
