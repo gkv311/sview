@@ -666,6 +666,8 @@ static const wl_data_source_listener THE_WL_DATA_SOURCE_LISTENER = {
         wl_data_source_destroy(theSource);
         if (aThis->myWlDataSource == theSource) {
             aThis->myWlDataSource = nullptr;
+            // we no longer own the clipboard selection (analog of X11 SelectionClear)
+            aThis->myTextToCopy = "";
         }
     },
     .dnd_drop_performed = [](void* , wl_data_source* ) {},
@@ -1929,8 +1931,15 @@ void StWindowImpl::wlKeyRepeatTick() {
 }
 
 bool StWindowImpl::wlToClipboard(const StString& theText) {
-    if (myMaster.stWlDisplay.isNull() || myMaster.hWlSurface == nullptr || myWlDataDevice == nullptr) {
+    if (myMaster.stWlDisplay.isNull() || myMaster.hWlSurface == nullptr) {
         // window is closed!
+        return false;
+    }
+    if (myWlDataDevice == nullptr) {
+        // wl_seat global might appear after the initial registry enumeration (WSLg rdprail)
+        wlInitDataDevice();
+    }
+    if (myWlDataDevice == nullptr) {
         return false;
     }
 
@@ -1957,8 +1966,24 @@ bool StWindowImpl::wlToClipboard(const StString& theText) {
 }
 
 bool StWindowImpl::wlFromClipboard(StString& theText) {
-    if (myMaster.stWlDisplay.isNull() || myMaster.hWlSurface == nullptr
-     || myWlSelOffer == nullptr
+    // Fast path for the selection owned by this client (mirroring X11 implementation):
+    // the compositor is not involved. Besides missing .selection echo, reading own
+    // selection through the compositor would deadlock - the .send callback for our
+    // data source would be queued, but never dispatched from within this blocking call.
+    if (myWlDataSource != nullptr
+     && !myTextToCopy.isEmpty()) {
+        theText = myTextToCopy;
+        return true;
+    }
+
+    if (myMaster.stWlDisplay.isNull() || myMaster.hWlSurface == nullptr) {
+        return false;
+    }
+    if (myWlDataDevice == nullptr) {
+        // wl_seat global might appear after the initial registry enumeration (WSLg rdprail)
+        wlInitDataDevice();
+    }
+    if (myWlSelOffer == nullptr
      || myWlSelMime.isEmpty()) {
         return false;
     }
@@ -1980,12 +2005,10 @@ bool StWindowImpl::wlFromClipboard(StString& theText) {
     }
 
     theText = StString(aData.c_str(), aData.size());
-    if (myWlDataDevVer >= 3) {
-        wl_data_offer_finish(myWlSelOffer);
-    }
-    wl_data_offer_destroy(myWlSelOffer);
-    myWlSelOffer = nullptr;
-    myWlSelMime  = "";
+    // keep the offer alive for the repeated pastes of the same selection;
+    // wl_data_offer_finish() is a drag-and-drop handshake request and should not
+    // be sent for a clipboard selection - the offer will be replaced by .selection
+    // event when the selection changes
     return true;
 }
 
