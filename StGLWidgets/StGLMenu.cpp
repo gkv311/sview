@@ -38,7 +38,8 @@ StGLMenu::StGLMenu(StGLWidget* theParent,
                    const int   theLeft,
                    const int   theTop,
                    const int   theOrient,
-                   const bool  theIsRootMenu)
+                   const bool  theIsRootMenu,
+                   const bool  theStartVisible)
 : StGLWidget(theParent,
              theLeft, theTop,
              StGLCorner(ST_VCORNER_TOP, ST_HCORNER_LEFT),
@@ -55,7 +56,7 @@ StGLMenu::StGLMenu(StGLWidget* theParent,
   myKeepActive(false),
   myIsInitialized(false),
   myToDrawBounds(false) {
-    myOpacity = theIsRootMenu || (myOrient == StGLMenu::MENU_ZERO)
+    myOpacity = theIsRootMenu || (myOrient == StGLMenu::MENU_ZERO) || theStartVisible
               ? 1.0f : 0.0f;
 }
 

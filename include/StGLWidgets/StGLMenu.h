@@ -42,7 +42,8 @@ class StGLMenu : public StGLWidget {
                           const int   theLeft,
                           const int   theTop,
                           const int   theOrient = MENU_VERTICAL,
-                          const bool  theIsRootMenu = false);
+                          const bool  theIsRootMenu = false,
+                          const bool  theStartVisible = false);
 
     ST_CPPEXPORT virtual ~StGLMenu();
 

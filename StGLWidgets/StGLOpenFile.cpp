@@ -234,8 +234,9 @@ class StGLOpenFileMenu : public StGLMenu {
                               int  theLeft,
                               int  theTop,
                               int  theOrient = MENU_VERTICAL,
-                              bool theIsRootMenu = false)
-    : StGLMenu(theParent, theLeft, theTop, theOrient, theIsRootMenu) {}
+                              bool theIsRootMenu = false,
+                              bool theStartVisible = false)
+    : StGLMenu(theParent, theLeft, theTop, theOrient, theIsRootMenu, theStartVisible) {}
 
     ST_LOCAL virtual bool doScroll(const StScrollEvent& theEvent) ST_ATTR_OVERRIDE {
         return StGLWidget::doScroll(theEvent); // skip StGLMenu
@@ -288,13 +289,11 @@ StGLOpenFile::StGLOpenFile(StGLWidget*     theParent,
                                           StGLCorner(ST_VCORNER_TOP, ST_HCORNER_LEFT),
                                           myHotSizeX, myContent->getRectPx().height());
 
-    myHotList = new StGLOpenFileMenu(myHotListContent, 0, 0, StGLMenu::MENU_VERTICAL_COMPACT);
-    myHotList->setOpacity(1.0f, true);
+    myHotList = new StGLOpenFileMenu(myHotListContent, 0, 0, StGLMenu::MENU_VERTICAL_COMPACT, false, true);
     myHotList->setItemWidth(myHotSizeX);
     myHotList->setColor(StGLVec4(0.0f, 0.0f, 0.0f, 0.0f));
 
-    myList = new StGLOpenFileMenu(myContent, 0, 0, StGLMenu::MENU_VERTICAL_COMPACT);
-    myList->setOpacity(1.0f, true);
+    myList = new StGLOpenFileMenu(myContent, 0, 0, StGLMenu::MENU_VERTICAL_COMPACT, false, true);
     myList->setColor(StGLVec4(0.0f, 0.0f, 0.0f, 0.0f));
     myList->setItemWidthMin(myContent->getRectPx().width());
 

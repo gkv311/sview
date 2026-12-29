@@ -152,7 +152,7 @@ class StGLMenuItem : public StGLTextArea {
         StGLTextArea::stglUpdate(theCursorZo, theIsPreciseInput);
     }
 
-        private: //! @name private methods
+        protected: //! @name methods
 
     enum State {
         PASSIVE,
@@ -163,7 +163,7 @@ class StGLMenuItem : public StGLTextArea {
     ST_LOCAL void stglDrawArea(const StGLMenuItem::State theState,
                                const bool                theIsOnlyArrow);
 
-        private: //! @name private fields
+        protected: //! @name fields
 
     StGLMenu*                  mySubMenu;        //!< child menu
     StGLIcon*                  myIcon;           //!< optional icon

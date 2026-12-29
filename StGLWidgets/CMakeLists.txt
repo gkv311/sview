@@ -24,6 +24,7 @@ set (USED_SRCFILES
   StGLRadioButtonTextured.cpp
   StGLRangeFieldFloat32.cpp
   StGLRootWidget.cpp
+  StGLRowItem.cpp
   StGLScrollArea.cpp
   StGLSeekBar.cpp
   StGLSubtitles.cpp
@@ -34,6 +35,7 @@ set (USED_SRCFILES
   StGLTextBorderProgram.cpp
   StGLTextProgram.cpp
   StGLTextureButton.cpp
+  StGLTree.cpp
   StGLWidget.cpp
   StGLWidgetList.cpp
   StSubQueue.cpp
@@ -64,6 +66,7 @@ set (USED_INCFILES
   ../include/StGLWidgets/StGLRadioButtonTextured.h
   ../include/StGLWidgets/StGLRangeFieldFloat32.h
   ../include/StGLWidgets/StGLRootWidget.h
+  ../include/StGLWidgets/StGLRowItem.h
   ../include/StGLWidgets/StGLScrollArea.h
   ../include/StGLWidgets/StGLSeekBar.h
   ../include/StGLWidgets/StGLShare.h
@@ -75,6 +78,8 @@ set (USED_INCFILES
   ../include/StGLWidgets/StGLTextBorderProgram.h
   ../include/StGLWidgets/StGLTextProgram.h
   ../include/StGLWidgets/StGLTextureButton.h
+  ../include/StGLWidgets/StGLTree.h
+  ../include/StGLWidgets/StGLTreeModel.h
   ../include/StGLWidgets/StGLWidget.h
   ../include/StGLWidgets/StGLWidgetList.h
   ../include/StGLWidgets/StSubQueue.h
