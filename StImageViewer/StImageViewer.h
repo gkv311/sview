@@ -148,6 +148,7 @@ class StImageViewer : public StApplication {
         StHandle<StBoolParamNamed>    ToShowFps;        //!< display FPS meter
         StHandle<StFloat32Param>      SlideShowDelay;   //!< slideshow delay
         StHandle<StBoolParamNamed>    IsShuffle;        //!< shuffle playback order
+        StHandle<StBoolParamNamed>    IsNaturalSort;    //!< 'natural' (numeric-aware) playlist sorting
         StHandle<StBoolParamNamed>    IsMobileUI;       //!< display mobile interface (user option)
         StHandle<StBoolParam>         IsMobileUISwitch; //!< display mobile interface (actual value)
         StHandle<StBoolParamNamed>    ToHideStatusBar;  //!< hide system-provided status bar
@@ -204,6 +205,7 @@ class StImageViewer : public StApplication {
     ST_LOCAL void doShowPlayList(const bool theToShow);
     ST_LOCAL void doShowAdjustImage(const bool theToShow);
     ST_LOCAL void doSwitchShuffle(const bool theShuffleOn);
+    ST_LOCAL void doSwitchNaturalSort(const bool theValue);
     ST_LOCAL void doFileNext();
 
         public:

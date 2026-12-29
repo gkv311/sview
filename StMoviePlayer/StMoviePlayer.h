@@ -212,6 +212,7 @@ class StMoviePlayer : public StApplication {
         StHandle<StBoolParamNamed>    ToRestoreRatio;    //!< restore ratio on restart
         StHandle<StBoolParamNamed>    IsShuffle;         //!< shuffle playback order
         StHandle<StBoolParamNamed>    ToLoopSingle;      //!< play single playlist item in loop
+        StHandle<StBoolParamNamed>    IsNaturalSort;     //!< 'natural' (numeric-aware) playlist sorting
         StHandle<StBoolParamNamed>    AreGlobalMKeys;    //!< capture global multimedia keys
         StHandle<StEnumParam>         CheckUpdatesDays;  //!< days count between updates checks
         StHandle<StInt32ParamNamed>   LastUpdateDay;     //!< the last time update has been checked
@@ -324,6 +325,7 @@ class StMoviePlayer : public StApplication {
     ST_LOCAL void doSetAudioDelay(const float theDelaySec);
     ST_LOCAL void doSwitchShuffle(const bool theShuffleOn);
     ST_LOCAL void doSwitchLoopSingle(const bool theValue);
+    ST_LOCAL void doSwitchNaturalSort(const bool theValue);
     ST_LOCAL void doFullscreen(const bool theIsFullscreen);
     ST_LOCAL void doSwitchSrcFormat(const int32_t theSrcFormat);
     ST_LOCAL void doSetStereoOutput(const size_t theMode);

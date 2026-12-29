@@ -242,6 +242,17 @@ class StPlayList {
     ST_CPPEXPORT void setShuffle(bool theShuffle);
 
     /**
+     * Returns 'natural' sorting flag for opened folders.
+     */
+    ST_CPPEXPORT bool isNaturalSort() const;
+
+    /**
+     * Setup 'natural' (numeric-aware) sorting as alternative to the alphabetical one.
+     * Affects the order of items gathered by opening a folder.
+     */
+    ST_CPPEXPORT void setNaturalSort(const bool theValue);
+
+    /**
      * @return current playlist size
      */
     ST_LOCAL inline size_t getItemsCount() const {
@@ -459,6 +470,7 @@ class StPlayList {
     bool                    myIsShuffle;
     bool                    myToLoopSingle;  //!< play single item in loop
     bool                    myIsLoopFlag;
+    bool                    myIsNaturalSort = false; //!< 'natural' (numeric-aware) sorting for opened folders
 
     std::shared_ptr<StRecentItem>  myPlsFile;       //!< current playlist file (if any)
     std::deque< std::shared_ptr<StRecentItem> > myRecent; //!< list of recently opened files

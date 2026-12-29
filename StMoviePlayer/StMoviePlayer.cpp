@@ -175,6 +175,7 @@ void StMoviePlayer::updateStrings() {
     params.ToRestoreRatio->setName(tr(MENU_VIEW_RATIO_KEEP_ON_RESTART));
     params.IsShuffle->setName(tr(MENU_MEDIA_SHUFFLE));
     params.ToLoopSingle->setName(stCString("Loop single item"));
+    params.IsNaturalSort->setName(stCString("Natural sorting"));
     params.AreGlobalMKeys->setName(stCString("Use Multimedia Keys"));
     params.CheckUpdatesDays->setName(tr(MENU_HELP_UPDATES));
     params.CheckUpdatesDays->defineOption(StCheckUpdates::UpdateInteval_Never,     tr(MENU_HELP_UPDATES_NEVER));
@@ -339,6 +340,7 @@ StMoviePlayer::StMoviePlayer(const std::shared_ptr<StResourceManager>& theResMgr
     params.ToRestoreRatio   = new StBoolParamNamed(false, stCString("toRestoreRatio"));
     params.IsShuffle        = new StBoolParamNamed(false, stCString("shuffle"));
     params.ToLoopSingle     = new StBoolParamNamed(false, stCString("loopSingle"));
+    params.IsNaturalSort    = new StBoolParamNamed(false, stCString("naturalSort"));
     params.AreGlobalMKeys   = new StBoolParamNamed(true,  stCString("globalMediaKeys"));
     params.CheckUpdatesDays = new StEnumParam(StCheckUpdates::UpdateInteval_EveryWeek, stCString("updatesIntervalEnum"));
     params.LastUpdateDay    = new StInt32ParamNamed(0, stCString("updatesLastCheck"));
@@ -423,6 +425,7 @@ StMoviePlayer::StMoviePlayer(const std::shared_ptr<StResourceManager>& theResMgr
     mySettings->loadParam (params.CheckUpdatesDays);
     mySettings->loadParam (params.IsShuffle);
     mySettings->loadParam (params.ToLoopSingle);
+    mySettings->loadParam (params.IsNaturalSort);
     mySettings->loadParam (params.AreGlobalMKeys);
     mySettings->loadParam (params.ToShowPlayList);
     mySettings->loadParam (params.ToShowAdjustImage);
@@ -481,6 +484,7 @@ StMoviePlayer::StMoviePlayer(const std::shared_ptr<StResourceManager>& theResMgr
 
     params.IsShuffle    ->signals.onChanged.connect(this, &StMoviePlayer::doSwitchShuffle);
     params.ToLoopSingle ->signals.onChanged.connect(this, &StMoviePlayer::doSwitchLoopSingle);
+    params.IsNaturalSort->signals.onChanged.connect(this, &StMoviePlayer::doSwitchNaturalSort);
     params.AudioAlDevice->signals.onChanged.connect(this, &StMoviePlayer::doSwitchAudioDevice);
     params.AudioAlOutput->signals.onChanged.connect(this, &StMoviePlayer::doSwitchAudioAlHints);
     params.AudioAlHrtf  ->signals.onChanged.connect(this, &StMoviePlayer::doSwitchAudioAlHints);
@@ -793,6 +797,7 @@ void StMoviePlayer::saveAllParams() {
         mySettings->saveParam (params.SrcStereoFormat);
         mySettings->saveParam (params.IsShuffle);
         mySettings->saveParam (params.ToLoopSingle);
+        mySettings->saveParam (params.IsNaturalSort);
         mySettings->saveParam (params.AreGlobalMKeys);
         mySettings->saveParam (params.ToShowPlayList);
         mySettings->saveParam (params.ToShowAdjustImage);
@@ -1143,8 +1148,9 @@ bool StMoviePlayer::init() {
     #endif
     }
 
-    myPlayList->setShuffle   (params.IsShuffle   ->getValue());
-    myPlayList->setLoopSingle(params.ToLoopSingle->getValue());
+    myPlayList->setShuffle    (params.IsShuffle    ->getValue());
+    myPlayList->setLoopSingle (params.ToLoopSingle ->getValue());
+    myPlayList->setNaturalSort(params.IsNaturalSort->getValue());
 
     StString aRecentList;
     mySettings->loadString(ST_SETTING_RECENT_FILES, aRecentList);
@@ -2042,6 +2048,10 @@ void StMoviePlayer::doSwitchShuffle(const bool theShuffleOn) {
 
 void StMoviePlayer::doSwitchLoopSingle(const bool theValue) {
     myPlayList->setLoopSingle(theValue);
+}
+
+void StMoviePlayer::doSwitchNaturalSort(const bool theValue) {
+    myPlayList->setNaturalSort(theValue);
 }
 
 void StMoviePlayer::doSwitchVSync(const bool theValue) {

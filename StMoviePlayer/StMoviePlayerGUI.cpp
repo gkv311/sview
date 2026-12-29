@@ -393,6 +393,7 @@ StGLMenu* StMoviePlayerGUI::createMediaMenu() {
  */
 StGLMenu* StMoviePlayerGUI::createOpenMovieMenu() {
     StGLMenu* aMenu = new StGLMenu(this, 0, 0, StGLMenu::MENU_VERTICAL);
+    aMenu->addItem(myPlugin->params.IsNaturalSort);
     aMenu->addItem(tr(MENU_MEDIA_OPEN_MOVIE_1), myPlugin->getAction(StMoviePlayer::Action_Open1File));
     aMenu->addItem(tr(MENU_MEDIA_OPEN_MOVIE_2))
          ->signals.onItemClick.connect(myPlugin, &StMoviePlayer::doOpen2Files);
@@ -2548,6 +2549,7 @@ void StMoviePlayerGUI::doMobileSettings(const size_t ) {
     aParams.push_back(myLangMap->params.language);
     aParams.push_back(myPlugin->params.ToMixImagesVideos);
     aParams.push_back(myPlugin->params.SlideShowDelay);
+    aParams.push_back(myPlugin->params.IsNaturalSort);
     aParams.push_back(myPlugin->params.IsMobileUI);
 #if defined(_WIN32) || defined(__APPLE__) // implemented only on Windows and macOS
     aParams.push_back(myPlugin->params.IsExclusiveFullScreen);

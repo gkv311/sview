@@ -48,10 +48,14 @@ class StFolder : public StFileNode {
      * Read files list in this folder.
      * @param theExtensions Extensions filter
      * @param theDeep       Recursion level to read subfolders
+     * @param theToAddEmptyFolders Add empty folders into the list
+     * @param theToSortNatural   Use 'natural' ordering (numeric-aware)
+     *                           instead of the alphabetical one
      */
     ST_CPPEXPORT void init(const std::vector<StString>& theExtensions,
                            const int                    theDeep = 1,
-                           const bool                   theToAddEmptyFolders = false);
+                           const bool                   theToAddEmptyFolders = false,
+                           const bool                   theToSortNatural = false);
 
         private:
 
@@ -59,7 +63,8 @@ class StFolder : public StFileNode {
                           int             theDeep,
                           const StString& theSearchFolderPath,
                           const StString& theCurrentItemName,
-                          const bool      theToAddEmptyFolders);
+                          const bool      theToAddEmptyFolders,
+                          const bool      theToSortNatural);
 
 };
 

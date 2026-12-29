@@ -123,6 +123,7 @@ void StImageViewer::updateStrings() {
     params.ToShowBottom->setName(stCString("Show bottom toolbar"));
     params.SlideShowDelay->setName(stCString("Slideshow delay"));
     params.IsShuffle->setName(tr(MENU_MEDIA_SHUFFLE));
+    params.IsNaturalSort->setName(stCString("Natural sorting"));
     params.IsMobileUI->setName(stCString("Mobile UI"));
     params.ToHideStatusBar->setName("Hide system status bar");
     params.ToHideNavBar   ->setName(tr(OPTION_HIDE_NAVIGATION_BAR));
@@ -200,6 +201,7 @@ StImageViewer::StImageViewer(const std::shared_ptr<StResourceManager>& theResMgr
     params.SlideShowDelay->setTolerance(0.1f);
     params.SlideShowDelay->setFormat(stCString("%01.1f s"));
     params.IsShuffle     = new StBoolParamNamed(false, stCString("shuffle"));
+    params.IsNaturalSort = new StBoolParamNamed(false, stCString("naturalSort"));
     params.IsMobileUI    = new StBoolParamNamed(StWindow::isMobile(), stCString("isMobileUI"));
     params.IsMobileUI->signals.onChanged = stSlot(this, &StImageViewer::doChangeMobileUI);
     params.IsMobileUISwitch = new StBoolParam(params.IsMobileUI->getValue());
@@ -241,6 +243,7 @@ StImageViewer::StImageViewer(const std::shared_ptr<StResourceManager>& theResMgr
     mySettings->loadParam (params.ToShowFps);
     mySettings->loadParam (params.SlideShowDelay);
     mySettings->loadParam (params.IsShuffle);
+    mySettings->loadParam (params.IsNaturalSort);
     mySettings->loadParam (params.IsMobileUI);
     mySettings->loadParam (params.ToHideStatusBar);
     mySettings->loadParam (params.ToHideNavBar);
@@ -252,6 +255,7 @@ StImageViewer::StImageViewer(const std::shared_ptr<StResourceManager>& theResMgr
     mySettings->loadParam (params.ToShowAdjustImage);
 
     params.IsShuffle->signals.onChanged.connect(this, &StImageViewer::doSwitchShuffle);
+    params.IsNaturalSort->signals.onChanged.connect(this, &StImageViewer::doSwitchNaturalSort);
 
 #if defined(__ANDROID__)
     addRenderer(std::make_shared<StOutInterlace>  (myResMgr, theParentWin));
@@ -445,6 +449,7 @@ void StImageViewer::saveGuiParams() {
                         ? myGUI->myImage->params.DisplayRatio->getValue()
                         : StGLImageRegion::RATIO_AUTO);
     mySettings->saveParam(myGUI->myImage->params.TextureFilter);
+    mySettings->saveParam(params.IsNaturalSort);
 }
 
 void StImageViewer::saveAllParams() {
@@ -664,6 +669,8 @@ bool StImageViewer::init() {
 
     // load this parameter AFTER image thread creation
     mySettings->loadParam(params.SrcStereoFormat);
+
+    myPlayList->setNaturalSort(params.IsNaturalSort->getValue());
 
 #if defined(ST_UPDATES_CHECK)
     // read the current time
@@ -1517,6 +1524,10 @@ void StImageViewer::doSlideShow(const size_t ) {
 
 void StImageViewer::doSwitchShuffle(const bool theShuffleOn) {
     myPlayList->setShuffle(theShuffleOn);
+}
+
+void StImageViewer::doSwitchNaturalSort(const bool theValue) {
+    myPlayList->setNaturalSort(theValue);
 }
 
 void StImageViewer::doListLast(const size_t ) {

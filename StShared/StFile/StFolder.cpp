@@ -76,7 +76,8 @@ void StFolder::addItem(const std::vector<StString>& theExtensions,
                        int theDeep,
                        const StString& theSearchFolderPath,
                        const StString& theCurrentItemName,
-                       const bool      theToAddEmptyFolders) {
+                       const bool      theToAddEmptyFolders,
+                       const bool      theToSortNatural) {
     if(theCurrentItemName == IGNORE_DIR_CURR_NAME || theCurrentItemName == IGNORE_DIR_UP_NAME) {
         return;
     }
@@ -85,7 +86,7 @@ void StFolder::addItem(const std::vector<StString>& theExtensions,
     if(isFolder(aCurrItemFullName)) {
         if(theDeep > 1) {
             StFolder* aSubFolder = new StFolder(theCurrentItemName, this);
-            aSubFolder->init(theExtensions, theDeep - 1);
+            aSubFolder->init(theExtensions, theDeep - 1, false, theToSortNatural);
             if(aSubFolder->size() > 0
             || theToAddEmptyFolders) {
                 add(aSubFolder);
@@ -110,7 +111,8 @@ void StFolder::addItem(const std::vector<StString>& theExtensions,
 
 void StFolder::init(const std::vector<StString>& theExtensions,
                     const int                    theDeep,
-                    const bool                   theToAddEmptyFolders) {
+                    const bool                   theToAddEmptyFolders,
+                    const bool                   theToSortNatural) {
     // clean up old list...
     clear();
     StString aSearchFolderPath = getPath();
@@ -123,7 +125,7 @@ void StFolder::init(const std::vector<StString>& theExtensions,
         hasFile = FindNextFileW(hFind, &aFindFile)) {
         //
         StString aCurrItemName(aFindFile.cFileName);
-        addItem(theExtensions, theDeep, aSearchFolderPath, aCurrItemName, theToAddEmptyFolders);
+        addItem(theExtensions, theDeep, aSearchFolderPath, aCurrItemName, theToAddEmptyFolders, theToSortNatural);
     }
     FindClose(hFind);
 #else
@@ -140,10 +142,14 @@ void StFolder::init(const std::vector<StString>& theExtensions,
     #else
         StString aCurrItemName(aDirItem->d_name);
     #endif
-        addItem(theExtensions, theDeep, aSearchFolderPath, aCurrItemName, theToAddEmptyFolders);
+        addItem(theExtensions, theDeep, aSearchFolderPath, aCurrItemName, theToAddEmptyFolders, theToSortNatural);
     }
     closedir(aSearchedFolder);
 #endif
     // perform sorting...
-    sort();
+    if (theToSortNatural) {
+        sortNatural();
+    } else {
+        sort();
+    }
 }

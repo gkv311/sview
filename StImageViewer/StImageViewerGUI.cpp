@@ -271,6 +271,7 @@ StGLMenu* StImageViewerGUI::createMediaMenu() {
  */
 StGLMenu* StImageViewerGUI::createOpenImageMenu() {
     StGLMenu* menu = new StGLMenu(this, 0, 0, StGLMenu::MENU_VERTICAL);
+    menu->addItem(myPlugin->params.IsNaturalSort);
     menu->addItem(tr(MENU_MEDIA_OPEN_IMAGE_1), 1)
         ->signals.onItemClick.connect(myPlugin, &StImageViewer::doOpen1FileAction);
     menu->addItem(tr(MENU_MEDIA_OPEN_IMAGE_2), 2)
@@ -812,6 +813,7 @@ void StImageViewerGUI::doMobileSettings(const size_t ) {
     aParams.push_back(myPlugin->params.ToSwapJPS);
     aParams.push_back(myPlugin->params.ToShowFps);
     aParams.push_back(myPlugin->params.SlideShowDelay);
+    aParams.push_back(myPlugin->params.IsNaturalSort);
     aParams.push_back(myLangMap->params.language);
     aParams.push_back(myPlugin->params.IsMobileUI);
 #if defined(_WIN32) || defined(__APPLE__) // implemented only on Windows and macOS

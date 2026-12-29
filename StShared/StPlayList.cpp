@@ -212,6 +212,16 @@ void StPlayList::setShuffle(bool theShuffle) {
     myIsShuffle = theShuffle;
 }
 
+bool StPlayList::isNaturalSort() const {
+    StMutexAuto anAutoLock(myMutex);
+    return myIsNaturalSort;
+}
+
+void StPlayList::setNaturalSort(const bool theValue) {
+    StMutexAuto anAutoLock(myMutex);
+    myIsNaturalSort = theValue;
+}
+
 int32_t StPlayList::getSerial() {
     StMutexAuto anAutoLock(myMutex);
     if(myWasCleared
@@ -1132,7 +1142,7 @@ void StPlayList::open(const StCString& thePath,
         return;
     }
     StFolder* aSubFolder = new StFolder(aFolderPath, &myFoldersRoot);
-    aSubFolder->init(myExtensions, aSearchDeep);
+    aSubFolder->init(myExtensions, aSearchDeep, false, myIsNaturalSort);
     myFoldersRoot.add(aSubFolder);
 
     addToPlayList(aSubFolder);
