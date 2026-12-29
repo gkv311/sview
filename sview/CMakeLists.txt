@@ -304,6 +304,17 @@ if (ANDROID)
   set (SVIEW_APK_UNSIGNED "${CMAKE_BINARY_DIR}/sView-$<CONFIG>.unsigned.apk.tmp")
   set (SVIEW_APK_SIGNED   "${CMAKE_BINARY_DIR}/sView-$<CONFIG>.signed.apk.tmp")
   set (SVIEW_APK_FINAL    "${CMAKE_BINARY_DIR}/sView-$<CONFIG>.apk")
+  # normalize zip entry timestamps for reproducible builds; jar v1 signatures and zipalign output are unaffected
+  set (SVIEW_APK_FIXUP_CMD)
+  if (DEFINED ENV{SOURCE_DATE_EPOCH} AND NOT "$ENV{SOURCE_DATE_EPOCH}" STREQUAL "")
+    find_package (Python3 COMPONENTS Interpreter QUIET)
+    if (Python3_Interpreter_FOUND)
+      list (APPEND SVIEW_APK_FIXUP_CMD
+        COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/adm/android/fixApkTimestamps.py" ${SVIEW_APK_FINAL} "$ENV{SOURCE_DATE_EPOCH}")
+    else()
+      message (STATUS "SOURCE_DATE_EPOCH is set, but Python3 interpreter not found - APK timestamps will not be normalized")
+    endif()
+  endif()
   add_custom_command (TARGET ${PROJECT_NAME} POST_BUILD VERBATIM
     COMMAND ${CMAKE_COMMAND} -E remove -f ${SVIEW_APK_UNSIGNED}
     COMMAND ${CMAKE_COMMAND} -E copy ${SVIEW_DEX_OUTPUT} ${SVIEW_APK_ROOT}/
@@ -313,6 +324,7 @@ if (ANDROID)
             -verbose
             -signedjar ${SVIEW_APK_SIGNED} ${SVIEW_APK_UNSIGNED} ${ANDROID_KEY}
     COMMAND ${TOOL_ZIPALIGN} -v -f 4 ${SVIEW_APK_SIGNED} ${SVIEW_APK_FINAL}
+    ${SVIEW_APK_FIXUP_CMD}
     COMMENT "Building APK...")
   add_dependencies (${PROJECT_NAME} javadx)
 
