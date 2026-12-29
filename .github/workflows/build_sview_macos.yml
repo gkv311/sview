@@ -154,6 +154,10 @@ jobs:
       with:
         path: sview.git
         fetch-depth: 1
+    - name: Define reproducible build timestamp (SOURCE_DATE_EPOCH)
+      shell: bash
+      run: |
+        echo "SOURCE_DATE_EPOCH=$(git -C sview.git log -1 --pretty=format:%ct)" >> $GITHUB_ENV
     - name: Download FreeType build
       uses: actions/download-artifact@v8
       with:

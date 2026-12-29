@@ -50,6 +50,9 @@ jobs:
           set(CMAKE_DISABLE_FIND_PACKAGE_HarfBuzz  TRUE CACHE BOOL "")
           set(CMAKE_DISABLE_FIND_PACKAGE_BrotliDec TRUE CACHE BOOL "")
           set(CMAKE_BUILD_TYPE      Release)
+          # zero PE/PDB timestamps for reproducible builds (/Brepro verified compatible with /DEBUG /OPT:REF /OPT:ICF)
+          set(CMAKE_EXE_LINKER_FLAGS    "/Brepro" CACHE STRING "")
+          set(CMAKE_SHARED_LINKER_FLAGS "/Brepro" CACHE STRING "")
           set(CMAKE_INSTALL_PREFIX "${CMAKE_CURRENT_LIST_DIR}/freetype-install" CACHE PATH "")
       shell: bash
       run: |
@@ -128,6 +131,9 @@ jobs:
           set(ALSOFT_STATIC_STDCXX      ON CACHE BOOL "")
           set(ALSOFT_STATIC_WINPTHREAD  ON CACHE BOOL "")
           set(CMAKE_BUILD_TYPE      Release)
+          # zero PE/PDB timestamps for reproducible builds (/Brepro verified compatible with /DEBUG /OPT:REF /OPT:ICF)
+          set(CMAKE_EXE_LINKER_FLAGS    "/Brepro" CACHE STRING "")
+          set(CMAKE_SHARED_LINKER_FLAGS "/Brepro" CACHE STRING "")
           set(CMAKE_INSTALL_PREFIX "${CMAKE_CURRENT_LIST_DIR}/openal-install" CACHE PATH "")
       shell: bash
       run: |
@@ -187,6 +193,9 @@ jobs:
           set(BUILD_SHARED ON  CACHE BOOL "")
           set(USE_LIBCXX   OFF CACHE BOOL "")
           set(CMAKE_BUILD_TYPE     Release)
+          # zero PE/PDB timestamps for reproducible builds (/Brepro verified compatible with /DEBUG /OPT:REF /OPT:ICF)
+          set(CMAKE_EXE_LINKER_FLAGS    "/Brepro" CACHE STRING "")
+          set(CMAKE_SHARED_LINKER_FLAGS "/Brepro" CACHE STRING "")
           set(CMAKE_INSTALL_PREFIX "${CMAKE_CURRENT_LIST_DIR}/openvr-install" CACHE PATH "")
       shell: bash
       run: |
@@ -231,6 +240,10 @@ jobs:
       with:
         path: sview.git
         fetch-depth: 1
+    - name: Define reproducible build timestamp (SOURCE_DATE_EPOCH)
+      shell: bash
+      run: |
+        echo "SOURCE_DATE_EPOCH=$(git -C sview.git log -1 --pretty=format:%ct)" >> $GITHUB_ENV
     - name: Setup MSVC
       uses: ilammy/msvc-dev-cmd@v1.13.0
       with:
@@ -268,6 +281,9 @@ jobs:
           set(USE_UPDATER  ON CACHE BOOL "")
           set(BUILD_TREAT_WARNINGS_AS_ERRORS ON CACHE BOOL "")
           set(CMAKE_BUILD_TYPE     Release)
+          # zero PE/PDB timestamps for reproducible builds (/Brepro verified compatible with /DEBUG /OPT:REF /OPT:ICF)
+          set(CMAKE_EXE_LINKER_FLAGS    "/Brepro" CACHE STRING "")
+          set(CMAKE_SHARED_LINKER_FLAGS "/Brepro" CACHE STRING "")
           set(CMAKE_INSTALL_PREFIX "${CMAKE_CURRENT_LIST_DIR}/sview-install"    CACHE PATH "")
           set(FREETYPE_DIR         "${CMAKE_CURRENT_LIST_DIR}/freetype-install" CACHE PATH "")
           set(FFMPEG_DIR           "${CMAKE_CURRENT_LIST_DIR}/ffmpeg-install"   CACHE PATH "")

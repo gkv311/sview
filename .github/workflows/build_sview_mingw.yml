@@ -16,6 +16,9 @@ env:
     set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
     set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
     set(CMAKE_BUILD_TYPE Release)
+    # zero PE TimeDateStamp for reproducible builds (ld inserts wall-clock stamp by default)
+    set(CMAKE_EXE_LINKER_FLAGS    "-Wl,--no-insert-timestamp" CACHE STRING "")
+    set(CMAKE_SHARED_LINKER_FLAGS "-Wl,--no-insert-timestamp" CACHE STRING "")
   FREETYPE_REF: 'VER-2-14-3'
   OPENAL_REF:   '1.25.2'
   OPENVR_REF:   'v2.5.1'
@@ -242,6 +245,10 @@ jobs:
       with:
         path: sview.git
         fetch-depth: 1
+    - name: Define reproducible build timestamp (SOURCE_DATE_EPOCH)
+      shell: bash
+      run: |
+        echo "SOURCE_DATE_EPOCH=$(git -C sview.git log -1 --pretty=format:%ct)" >> $GITHUB_ENV
     - name: Install Dependencies
       run: |
         sudo apt-get update
