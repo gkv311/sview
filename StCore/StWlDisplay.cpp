@@ -56,6 +56,7 @@ void StWlDisplay::close() {
     myWlPointer.reset();
     myWlKeyboard.reset();
     myWlTouch.reset();
+    mySeatCaps = 0;
 
     myWlCompositor = nullptr;
     myWlShm        = nullptr;
@@ -70,6 +71,56 @@ void StWlDisplay::close() {
     myWlOutputs.clear();
 
     myWlDisplay.reset();
+}
+
+void StWlDisplay::removeGlobal(const uint32_t theId) {
+    if (myWlIdSeat == theId) {
+        myWlIdSeat = 0;
+        mySeatCaps = 0;
+        // proxies created from the seat stay valid server-side and should be destroyed by the client
+        myWlPointer.reset();
+        myWlKeyboard.reset();
+        myWlTouch.reset();
+        myWlSeat = nullptr;
+        signals.onSeatCapabilities.emit(0);
+        return;
+    }
+    if (myWlIdCompositor == theId) {
+        myWlIdCompositor = 0;
+        myWlCompositor = nullptr;
+        return;
+    }
+    if (myWlIdShm == theId) {
+        myWlIdShm = 0;
+        myWlShm = nullptr;
+        return;
+    }
+    if (myWlIdXdgWmBase == theId) {
+        myWlIdXdgWmBase = 0;
+        myWlXdgWmBase = nullptr;
+        return;
+    }
+    if (myWlIdDecorMgr == theId) {
+        myWlIdDecorMgr = 0;
+        myWlDecorMgr = nullptr;
+        return;
+    }
+    if (myWlIdDataDevMgr == theId) {
+        myWlIdDataDevMgr = 0;
+        myWlDataDevMgr = nullptr;
+        return;
+    }
+    if (myWlIdSubComp == theId) {
+        myWlIdSubComp = 0;
+        myWlSubComp = nullptr;
+        return;
+    }
+    for (size_t anIter = 0; anIter < myWlOutputs.size(); ++anIter) {
+        if (myWlOutputs[anIter].Id == theId) {
+            myWlOutputs.erase(myWlOutputs.begin() + anIter);
+            return;
+        }
+    }
 }
 
 int StWlDisplay::getFileDescriptor() const {
@@ -186,15 +237,18 @@ bool StWlDisplay::open() {
                 static const uint32_t aTopCompVer = WL_SURFACE_PREFERRED_BUFFER_SCALE_SINCE_VERSION;
                 aThis->myWlCompositor = (wl_compositor* )wl_registry_bind(theRegistry, theId, &wl_compositor_interface,
                                                                           std::min(theVersion, aTopCompVer));
+                aThis->myWlIdCompositor = theId;
                 return;
             }
             if (::strcmp(theInterface, "wl_shm") == 0) {
                 aThis->myWlShm = (wl_shm* )wl_registry_bind(theRegistry, theId, &wl_shm_interface, 1);
+                aThis->myWlIdShm = theId;
                 return;
             }
             if (::strcmp(theInterface, "wl_output") == 0) {
                 // we need at least WL_OUTPUT_SCALE_SINCE_VERSION
                 WlOutputInfo anOutput = {};
+                anOutput.Id     = theId;
                 anOutput.Output = (wl_output* )wl_registry_bind(theRegistry, theId, &wl_output_interface,
                                                                 std::min(theVersion, (uint32_t )WL_OUTPUT_NAME_SINCE_VERSION));
                 anOutput.Scale  = 1;
@@ -249,19 +303,30 @@ bool StWlDisplay::open() {
             if (::strcmp(theInterface, "wl_data_device_manager") == 0) {
                 aThis->myWlDataDevMgr = (wl_data_device_manager* )wl_registry_bind(theRegistry, theId, &wl_data_device_manager_interface,
                                                                                    std::min(theVersion, (uint32_t )WL_DATA_DEVICE_MANAGER_VERSION));
+                aThis->myWlIdDataDevMgr = theId;
                 return;
             }
             if (::strcmp(theInterface, "wl_subcompositor") == 0) {
                 aThis->myWlSubComp = (wl_subcompositor* )wl_registry_bind(theRegistry, theId, &wl_subcompositor_interface, 1);
+                aThis->myWlIdSubComp = theId;
                 return;
             }
             if (::strcmp(theInterface, "wl_seat") == 0) {
+                if (aThis->myWlSeat != nullptr) {
+                    // seat removal is handled in removeGlobal() - avoid leaking the old proxy on duplicates
+                    return;
+                }
                 aThis->myWlSeat = (wl_seat* )wl_registry_bind(theRegistry, theId, &wl_seat_interface,
                                                               std::min(theVersion, (uint32_t )WL_POINTER_AXIS_VALUE120_SINCE_VERSION));
+                aThis->myWlIdSeat = theId;
 
                 static const wl_seat_listener aSeatListener = {
                     .capabilities = [](void* theData, wl_seat* theSeat, uint32_t theCaps) {
                         StWlDisplay* aThis = (StWlDisplay* )theData;
+                        if (aThis->mySeatCaps == theCaps) {
+                            return; // compositor may re-emit the same mask
+                        }
+                        aThis->mySeatCaps = theCaps;
                         if ((theCaps & WL_SEAT_CAPABILITY_POINTER) != 0 && aThis->myWlPointer == nullptr) {
                             aThis->myWlPointer.reset(wl_seat_get_pointer(theSeat),
                                                      [](wl_pointer* theObj) { theObj != nullptr ? wl_pointer_destroy(theObj) : (void)theObj; });
@@ -280,6 +345,9 @@ bool StWlDisplay::open() {
                         } else if ((theCaps & WL_SEAT_CAPABILITY_TOUCH) == 0 && aThis->myWlTouch != nullptr) {
                             aThis->myWlTouch.reset();
                         }
+                        // objects created from the seat might appear after the window is opened -
+                        // let the listeners (re-)attach to the new input devices
+                        aThis->signals.onSeatCapabilities.emit(theCaps);
                     },
                     .name = [](void* , wl_seat* , const char* ) {}
                 };
@@ -294,16 +362,18 @@ bool StWlDisplay::open() {
                 };
 
                 aThis->myWlXdgWmBase = (xdg_wm_base* )wl_registry_bind(theRegistry, theId, &xdg_wm_base_interface, 1);
+                aThis->myWlIdXdgWmBase = theId;
                 xdg_wm_base_add_listener(aThis->myWlXdgWmBase, &anXdgBaseListener, aThis);
                 return;
             }
             if (::strcmp(theInterface, zxdg_decoration_manager_v1_interface.name) == 0) {
                 aThis->myWlDecorMgr = (zxdg_decoration_manager_v1* )wl_registry_bind(theRegistry, theId, &zxdg_decoration_manager_v1_interface, 1);
+                aThis->myWlIdDecorMgr = theId;
                 return;
             }
         },
-        .global_remove = [](void* theData, wl_registry* theRegistry, uint32_t theId) {
-            (void)theData; (void)theRegistry; (void)theId;
+        .global_remove = [](void* theData, wl_registry* , uint32_t theId) {
+            ((StWlDisplay* )theData)->removeGlobal(theId);
         }
     };
 

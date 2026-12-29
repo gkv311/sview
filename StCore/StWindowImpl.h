@@ -166,6 +166,7 @@ class StWindowImpl {
                                   const int     theWidth,
                                   const int     theHeight,
                                   const int32_t theScale);
+    ST_LOCAL void wlInitInput(const uint32_t theSeatCaps);
     ST_LOCAL void wlInitDataDevice();
     ST_LOCAL void wlCloseDataDevice();
     ST_LOCAL void wlParseKeymap(uint32_t theFormat,
@@ -506,6 +507,13 @@ class StWindowImpl {
 
     wl_surface*  myWlPtrSurface = nullptr; //!< surface currently holding the pointer
     StRectI_t    myWlRectPreMax = {};      //!< windowed geometry saved before maximization (compositor may send no restore geometry)
+
+    //! Input listeners attachment state (wl_seat objects may be created late or re-created on capability changes).
+    struct {
+        wl_pointer*  Pointer  = nullptr; //!< wl_pointer the pointer listener was attached to
+        wl_keyboard* Keyboard = nullptr; //!< wl_keyboard the keyboard listener was attached to
+        wl_touch*    Touch    = nullptr; //!< wl_touch the touch listener was attached to
+    } myWlInput;
     bool         myWlUnmaxPending = false; //!< unset_maximized() was requested - restore geometry on the matching configure
     bool         myWlFsState = false;      //!< compositor-reported fullscreen state (xdg_toplevel states)
     bool         myWlUnfsPending = false;  //!< unset_fullscreen() was requested - defer resize/restore until the matching configure ack

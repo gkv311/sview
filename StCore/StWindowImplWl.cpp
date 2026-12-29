@@ -802,325 +802,10 @@ bool StWindowImpl::wlCreate() {
         return false;
     }
 
-    // register input listeners
-    if (myMaster.stWlDisplay->getWlPointer() != nullptr) {
-        static const wl_pointer_listener aPointerListener = {
-            .enter = [](void* theData, wl_pointer* thePointer, uint32_t theSerial, wl_surface* theSurface,
-                        wl_fixed_t theX, wl_fixed_t theY) {
-                StWindowImpl* aThis = (StWindowImpl* )theData;
-                aThis->myWlSerial = theSerial;
-                aThis->myWlPtrSurface = theSurface;
-                if (aThis->myMaster.isCsdFrame
-                 && theSurface == aThis->myMaster.hWlSurface.get()) {
-                    // pointer over client-side decorations - show the zone-specific cursor
-                    aThis->myWlCsd.FramePtX = wl_fixed_to_double(theX);
-                    aThis->myWlCsd.FramePtY = wl_fixed_to_double(theY);
-                    const StWlCsdZone aZone = stWlCsdHitTest(aThis, aThis->myWlCsd.FramePtX, aThis->myWlCsd.FramePtY);
-                    aThis->myMaster.stWlDisplay->setCursor(thePointer, theSerial, aThis->myMaster.wlBufScale,
-                                                           stWlCsdCursorName(aZone));
-                    stWlCsdSetHover(aThis, aZone);
-                    return;
-                }
-                if (theSurface == aThis->myMaster.hWlSurface.get()
-                 || theSurface == aThis->myMaster.hWindowContent.get()) {
-                    if (aThis->attribs.ToHideCursor) {
-                        wl_pointer_set_cursor(thePointer, theSerial, nullptr, 0, 0);
-                    } else {
-                        aThis->myMaster.stWlDisplay->setCursor(thePointer, theSerial, aThis->myMaster.wlBufScale);
-                    }
-                }
-                aThis->myIsPreciseCursor = true;
-                stWlUpdateMousePos(aThis, wl_fixed_to_double(theX), wl_fixed_to_double(theY));
-            },
-            .leave = [](void* theData, wl_pointer* , uint32_t theSerial, wl_surface* ) {
-                StWindowImpl* aThis = (StWindowImpl* )theData;
-                aThis->myWlSerial = theSerial;
-                if (aThis->myWlPtrSurface == aThis->myMaster.hWlSurface.get()) {
-                    stWlCsdSetHover(aThis, ST_WL_CSD_NONE);
-                }
-                aThis->myWlPtrSurface = nullptr;
-            },
-            .motion = [](void* theData, wl_pointer* , uint32_t , wl_fixed_t theX, wl_fixed_t theY) {
-                StWindowImpl* aThis = (StWindowImpl* )theData;
-                aThis->myIsPreciseCursor = true;
-                if (aThis->myMaster.isCsdFrame
-                 && aThis->myWlPtrSurface == aThis->myMaster.hWlSurface.get()) {
-                    // pointer over client-side decorations - update the hover cursor
-                    aThis->myWlCsd.FramePtX = wl_fixed_to_double(theX);
-                    aThis->myWlCsd.FramePtY = wl_fixed_to_double(theY);
-                    if (aThis->myWlCsd.IsMovePending) {
-                        // dragging the maximized window by the title unmaximizes it
-                        // and starts the interactive move (KDE-like behavior)
-                        const double aDx = std::abs(aThis->myWlCsd.FramePtX - aThis->myWlCsd.MovePtX);
-                        const double aDy = std::abs(aThis->myWlCsd.FramePtY - aThis->myWlCsd.MovePtY);
-                        if (aDx > THE_WL_CSD_DBLCLICK_DIST || aDy > THE_WL_CSD_DBLCLICK_DIST) {
-                            aThis->myWlCsd.IsMovePending = false;
-                            xdg_toplevel* aTop = aThis->myMaster.hXdgTop.get();
-                            wl_seat* aSeat = aThis->myMaster.stWlDisplay->getWlSeat();
-                            if (aTop != nullptr && aSeat != nullptr) {
-                                if (aThis->myWlCsd.IsMaximized) {
-                                    // restore the unmaximized window dimensions on the pending configure
-                                    stWlCsdUnmaximize(aThis, aTop);
-                                }
-                                xdg_toplevel_move(aTop, aSeat, aThis->myWlCsd.MoveSerial);
-                            }
-                        }
-                    }
-                    const StWlCsdZone aZone = stWlCsdHitTest(aThis, aThis->myWlCsd.FramePtX, aThis->myWlCsd.FramePtY);
-                    wl_pointer* aPointer = aThis->myMaster.stWlDisplay->getWlPointer();
-                    if (aPointer != nullptr) {
-                        aThis->myMaster.stWlDisplay->setCursor(aPointer, aThis->myWlSerial,
-                                                               aThis->myMaster.wlBufScale,
-                                                               stWlCsdCursorName(aZone));
-                    }
-                    stWlCsdSetHover(aThis, aZone);
-                    return;
-                }
-                stWlUpdateMousePos(aThis, wl_fixed_to_double(theX), wl_fixed_to_double(theY));
-            },
-            .button = [](void* theData, wl_pointer* , uint32_t theSerial, uint32_t theTime,
-                         uint32_t theButton, uint32_t theState) {
-                StWindowImpl* aThis = (StWindowImpl* )theData;
-                aThis->myWlSerial = theSerial;
-                if (aThis->myMaster.isCsdFrame
-                 && aThis->myWlPtrSurface == aThis->myMaster.hWlSurface.get()) {
-                    // pointer over client-side decorations - handle move/resize/close
-                    stWlCsdHandleButton(aThis, theSerial, theTime, theButton, theState);
-                    return;
-                }
-                StVirtButton aMouseBtn = ST_NOMOUSE;
-                switch (theButton) {
-                    case BTN_LEFT:   aMouseBtn = ST_MOUSE_LEFT;   break;
-                    case BTN_RIGHT:  aMouseBtn = ST_MOUSE_RIGHT;  break;
-                    case BTN_MIDDLE: aMouseBtn = ST_MOUSE_MIDDLE; break;
-                    default:         return;
-                }
-                aThis->myStEvent.Button.Time    = aThis->getEventTime(theTime);
-                aThis->myStEvent.Button.Button  = aMouseBtn;
-                aThis->myStEvent.Button.Buttons = 0;
-                aThis->myStEvent.Button.PointX  = aThis->myMousePt.x();
-                aThis->myStEvent.Button.PointY  = aThis->myMousePt.y();
-                if (theState == WL_POINTER_BUTTON_STATE_PRESSED) {
-                    aThis->myStEvent.Type = stEvent_MouseDown;
-                    aThis->signals.onMouseDown->emit(aThis->myStEvent.Button);
-                } else {
-                    aThis->myStEvent.Type = stEvent_MouseUp;
-                    aThis->signals.onMouseUp->emit(aThis->myStEvent.Button);
-                }
-                aThis->checkDoubleClick(aThis->myStEvent.Button);
-            },
-            .axis = [](void* theData, wl_pointer* , uint32_t theTime, uint32_t theAxis, wl_fixed_t theValue) {
-                StWindowImpl* aThis = (StWindowImpl* )theData;
-                if (theAxis != WL_POINTER_AXIS_VERTICAL_SCROLL) {
-                    return;
-                }
-            #if defined(WL_POINTER_AXIS_VALUE120_SINCE_VERSION)
-                // precise value120 events are handled by a dedicated listener on modern seats
-                wl_pointer* aPointer = aThis->myMaster.stWlDisplay->getWlPointer();
-                if (aPointer != nullptr && wl_pointer_get_version(aPointer) >= 8) {
-                    return;
-                }
-            #endif
-                // one wheel notch per event on legacy seats
-                aThis->myStEvent.Type = stEvent_Scroll;
-                aThis->myStEvent.Scroll.Time   = aThis->getEventTime(theTime);
-                aThis->myStEvent.Scroll.PointX = aThis->myMousePt.x();
-                aThis->myStEvent.Scroll.PointY = aThis->myMousePt.y();
-                aThis->myStEvent.Scroll.StepsX = 0;
-                aThis->myStEvent.Scroll.StepsY = wl_fixed_to_double(theValue) < 0.0 ? 1 : -1;
-                aThis->myStEvent.Scroll.DeltaX = 0.0;
-                aThis->myStEvent.Scroll.DeltaY = aThis->myStEvent.Scroll.StepsY;
-                aThis->myStEvent.Scroll.IsFromMultiTouch = false;
-                aThis->signals.onScroll->emit(aThis->myStEvent.Scroll);
-            },
-            .frame = [](void* , wl_pointer* ) {},
-            .axis_source = [](void* , wl_pointer* , uint32_t ) {},
-            .axis_stop = [](void* , wl_pointer* , uint32_t , uint32_t ) {},
-            .axis_discrete = [](void* , wl_pointer* , uint32_t , int32_t ) {},
-        #if defined(WL_POINTER_AXIS_VALUE120_SINCE_VERSION)
-            .axis_value120 = [](void* theData, wl_pointer* , uint32_t theAxis, int32_t theValue120) {
-                StWindowImpl* aThis = (StWindowImpl* )theData;
-                if (theAxis != WL_POINTER_AXIS_VERTICAL_SCROLL || theValue120 == 0) {
-                    return;
-                }
-                aThis->myStEvent.Type = stEvent_Scroll;
-                aThis->myStEvent.Scroll.Time   = aThis->getEventTime(); // not time from event?
-                aThis->myStEvent.Scroll.PointX = aThis->myMousePt.x();
-                aThis->myStEvent.Scroll.PointY = aThis->myMousePt.y();
-                aThis->myStEvent.Scroll.StepsX = 0;
-                aThis->myStEvent.Scroll.StepsY = -(theValue120 / 120);
-                aThis->myStEvent.Scroll.DeltaX = 0.0;
-                aThis->myStEvent.Scroll.DeltaY = aThis->myStEvent.Scroll.StepsY;
-                aThis->myStEvent.Scroll.IsFromMultiTouch = false;
-                aThis->signals.onScroll->emit(aThis->myStEvent.Scroll);
-            },
-            .axis_relative_direction = [](void* , wl_pointer* , uint32_t , uint32_t ) {
-                // to suppress warning
-            },
-        #endif
-        };
-        wl_pointer_add_listener(myMaster.stWlDisplay->getWlPointer(), &aPointerListener, this);
-    }
-    if (myMaster.stWlDisplay->getWlKeyboard() != nullptr) {
-        static const wl_keyboard_listener aKeyboardListener = {
-            .keymap = [](void* theData, wl_keyboard* , uint32_t theFormat, int32_t theFd, uint32_t theSize) {
-                StWindowImpl* aThis = (StWindowImpl* )theData;
-                aThis->wlParseKeymap(theFormat, theFd, theSize);
-            },
-            .enter = [](void* theData, wl_keyboard* , uint32_t , wl_surface* , wl_array* theKeys) {
-                StWindowImpl* aThis = (StWindowImpl* )theData;
-
-                const uint32_t* aKeyIter = (const uint32_t* )theKeys->data;
-                for (size_t aKeyNb = theKeys->size / sizeof(uint32_t); aKeyNb != 0; --aKeyNb, ++aKeyIter) {
-                    // wl_keyboard.key values are evdev codes; xkb keycode = evdev + 8
-                    const StVirtKey aVk = stWlKeymapKey2Vk(aThis->myXkbCommon.Keymap, aThis->myXkbCommon.State, xkb_keycode_t(*aKeyIter) + 8);
-                    if (aVk != ST_VK_NULL) {
-                        aThis->myKeysState.keyDown(aVk, aThis->getEventTime());
-                    }
-                }
-            },
-            .leave = [](void* theData, wl_keyboard* , uint32_t , wl_surface* ) {
-                StWindowImpl* aThis = (StWindowImpl* )theData;
-                aThis->wlKeyRepeatReset();
-                aThis->handleFocusLost();
-            },
-            .key = [](void* theData, wl_keyboard* , uint32_t , uint32_t theTime,
-                      uint32_t theKey, uint32_t theState) {
-                ((StWindowImpl* )theData)->wlHandleKey(theTime, theKey, theState);
-            },
-            .modifiers = [](void* theData, wl_keyboard* , uint32_t ,
-                            uint32_t theDepressed, uint32_t theLatched, uint32_t theLocked,
-                            uint32_t theGroup) {
-                StWindowImpl* aThis = (StWindowImpl* )theData;
-                if (aThis->myXkbCommon.State != nullptr) {
-                    xkb_state_update_mask(aThis->myXkbCommon.State,
-                                          theDepressed, theLatched, theLocked,
-                                          0, 0, theGroup);
-                }
-            },
-            .repeat_info = [](void* theData, wl_keyboard* , int32_t theRate, int32_t theDelay) {
-                StWindowImpl* aThis = (StWindowImpl* )theData;
-                // the compositor does not auto-repeat keys itself - the client is expected to synthesize repeats
-                ST_DEBUG_LOG("WL: keyboard repeat rate " + StString(theRate) + " Hz, delay " + StString(theDelay) + " ms");
-                aThis->myWlKeyRepeat.RateHz  = theRate;
-                aThis->myWlKeyRepeat.DelayMs = theDelay;
-                if (theRate <= 0) {
-                    aThis->wlKeyRepeatReset();
-                } else if (aThis->myWlKeyRepeat.IsHeld) {
-                    // a key is already held down - reschedule it with the new parameters
-                    aThis->myWlKeyRepeat.DueTime = aThis->getEventTime() + double(theDelay) * 0.001;
-                }
-            },
-        };
-        wl_keyboard_add_listener(myMaster.stWlDisplay->getWlKeyboard(), &aKeyboardListener, this);
-    }
-    if (myMaster.stWlDisplay->getWlTouch() != nullptr) {
-        static const wl_touch_listener aTouchListener = {
-            .down = [](void* theData, wl_touch* , uint32_t , uint32_t theTime,
-                       wl_surface* theSurface, int32_t theId, wl_fixed_t theX, wl_fixed_t theY) {
-                StWindowImpl* aThis = (StWindowImpl* )theData;
-                if (theSurface != aThis->myMaster.hWindowContent.get()) {
-                    return;
-                }
-                aThis->myStEvent.Touch.Time = aThis->getEventTime(theTime);
-                aThis->myStEvent.Touch.Type = stEvent_TouchDown;
-                const StPointD_t aPos = stWlTouchNormalizedPos(aThis, wl_fixed_to_double(theX), wl_fixed_to_double(theY));
-                StTouch aTouch;
-                aTouch.Id       = size_t(theId);
-                aTouch.DeviceId = 0;
-                aTouch.OnScreen = true;
-                aTouch.PointX = float(aPos.x());
-                aTouch.PointY = float(aPos.y());
-                aThis->myStEvent.Touch.removeTouchById(aTouch.Id);
-                aThis->myStEvent.Touch.addTouch(aTouch);
-                if (aThis->myStEvent.Touch.NbTouches == 1) {
-                    // simulate mouse click on the single touch (like Android path)
-                    aThis->myMousePt = aPos;
-                    aThis->myIsPreciseCursor = false;
-                    aThis->myStEvent.Type           = stEvent_MouseDown;
-                    aThis->myStEvent.Button.Time    = aThis->myStEvent.Touch.Time;
-                    aThis->myStEvent.Button.Button  = ST_MOUSE_LEFT;
-                    aThis->myStEvent.Button.Buttons = 0;
-                    aThis->myStEvent.Button.PointX  = aPos.x();
-                    aThis->myStEvent.Button.PointY  = aPos.y();
-                    aThis->signals.onMouseDown->emit(aThis->myStEvent.Button);
-                } else if (aThis->myStEvent.Touch.NbTouches == 2) {
-                    // emit special event to cancel previously simulated click (like Android path)
-                    aThis->myStEvent.Type           = stEvent_MouseCancel;
-                    aThis->myStEvent.Button.Time    = aThis->myStEvent.Touch.Time;
-                    aThis->myStEvent.Button.Button  = ST_MOUSE_LEFT;
-                    aThis->myStEvent.Button.Buttons = 0;
-                    aThis->myStEvent.Button.PointX  = aThis->myMousePt.x();
-                    aThis->myStEvent.Button.PointY  = aThis->myMousePt.y();
-                    aThis->signals.onMouseUp->emit(aThis->myStEvent.Button);
-                }
-            },
-            .up = [](void* theData, wl_touch* , uint32_t , uint32_t theTime, int32_t theId) {
-                StWindowImpl* aThis = (StWindowImpl* )theData;
-                const StTouch aLifted = aThis->myStEvent.Touch.findTouchById(size_t(theId));
-                if (!aLifted.isDefined()
-                 || !aThis->myStEvent.Touch.removeTouchById(size_t(theId))) {
-                    return; // touch was not tracked (e.g. started on another surface)
-                }
-                aThis->myStEvent.Touch.Time = aThis->getEventTime(theTime);
-                aThis->myStEvent.Touch.Type = stEvent_TouchUp;
-                if (aThis->myStEvent.Touch.NbTouches == 0) {
-                    // mouse unclick on the last touched point (like Android path)
-                    const StPointD_t aPos(aLifted.PointX, aLifted.PointY);
-                    aThis->myMousePt = aPos;
-                    aThis->myIsPreciseCursor = false;
-                    aThis->myStEvent.Type           = stEvent_MouseUp;
-                    aThis->myStEvent.Button.Time    = aThis->myStEvent.Touch.Time;
-                    aThis->myStEvent.Button.Button  = ST_MOUSE_LEFT;
-                    aThis->myStEvent.Button.Buttons = 0;
-                    aThis->myStEvent.Button.PointX  = aPos.x();
-                    aThis->myStEvent.Button.PointY  = aPos.y();
-                    aThis->signals.onMouseUp->emit(aThis->myStEvent.Button);
-                }
-            },
-            .motion = [](void* theData, wl_touch* , uint32_t theTime, int32_t theId, wl_fixed_t theX, wl_fixed_t theY) {
-                StWindowImpl* aThis = (StWindowImpl* )theData;
-                StTouch aTouch = aThis->myStEvent.Touch.findTouchById(size_t(theId));
-                if (!aTouch.isDefined()) {
-                    return; // touch was not tracked (e.g. started on another surface)
-                }
-                aThis->myStEvent.Touch.Time = aThis->getEventTime(theTime);
-                if (aThis->myStEvent.Touch.Type != stEvent_TouchDown) {
-                    aThis->myStEvent.Touch.Type = stEvent_TouchMove;
-                }
-                const StPointD_t aPos = stWlTouchNormalizedPos(aThis, wl_fixed_to_double(theX), wl_fixed_to_double(theY));
-                for (int aTouchIter = 0; aTouchIter < aThis->myStEvent.Touch.NbTouches; ++aTouchIter) {
-                    if (aThis->myStEvent.Touch.Touches[aTouchIter].Id == aTouch.Id) {
-                        aThis->myStEvent.Touch.Touches[aTouchIter].PointX = float(aPos.x());
-                        aThis->myStEvent.Touch.Touches[aTouchIter].PointY = float(aPos.y());
-                    }
-                }
-                if (aThis->myStEvent.Touch.NbTouches == 1) {
-                    // single touch dragging is reported as the mouse move (like Android path)
-                    aThis->myMousePt = aPos;
-                    aThis->myIsPreciseCursor = false;
-                }
-            },
-            .frame = [](void* theData, wl_touch* ) {
-                StWindowImpl* aThis = (StWindowImpl* )theData;
-                if (aThis->myStEvent.Touch.Type != stEvent_None) {
-                    aThis->doTouch(aThis->myStEvent.Touch);
-                    aThis->myStEvent.Touch.Type = stEvent_None;
-                }
-            },
-            .cancel = [](void* theData, wl_touch* ) {
-                StWindowImpl* aThis = (StWindowImpl* )theData;
-                aThis->myStEvent.Touch.Time = aThis->getEventTime();
-                aThis->myStEvent.Touch.Type = stEvent_TouchCancel;
-                aThis->doTouch(aThis->myStEvent.Touch);
-                aThis->myStEvent.Touch.clearTouches();
-                aThis->myStEvent.Touch.Type = stEvent_None;
-            },
-            .shape = [](void* , wl_touch* , int32_t , wl_fixed_t , wl_fixed_t ) {},
-            .orientation = [](void* , wl_touch* , int32_t , wl_fixed_t ) {},
-        };
-        wl_touch_add_listener(myMaster.stWlDisplay->getWlTouch(), &aTouchListener, this);
-    }
+    // wl_seat objects might appear after the initial registry enumeration (rdprail-like
+    // compositors) - register listeners via wlInitInput() and re-attach on capability changes
+    myMaster.stWlDisplay->signals.onSeatCapabilities = stSlot(this, &StWindowImpl::wlInitInput);
+    wlInitInput(myMaster.stWlDisplay->getSeatCaps());
 
     wlInitDataDevice();
 
@@ -1735,6 +1420,351 @@ void StWindowImpl::wlProcessEvents() {
     updateActiveState();
     wlKeyRepeatTick();
     swapEventsBuffers();
+}
+
+void StWindowImpl::wlInitInput(const uint32_t theSeatCaps) {
+    if (myMaster.stWlDisplay.isNull()) {
+        return;
+    }
+    wl_pointer* aPointer = myMaster.stWlDisplay->getWlPointer();
+    if ((theSeatCaps & WL_SEAT_CAPABILITY_POINTER) == 0) {
+        aPointer = nullptr;
+        myWlInput.Pointer = nullptr;
+    }
+    if (aPointer != nullptr && aPointer != myWlInput.Pointer) {
+        ST_DEBUG_LOG("WL: attach pointer listener");
+        static const wl_pointer_listener aPointerListener = {
+            .enter = [](void* theData, wl_pointer* thePointer, uint32_t theSerial, wl_surface* theSurface,
+                        wl_fixed_t theX, wl_fixed_t theY) {
+                StWindowImpl* aThis = (StWindowImpl* )theData;
+                aThis->myWlSerial = theSerial;
+                aThis->myWlPtrSurface = theSurface;
+                if (aThis->myMaster.isCsdFrame
+                 && theSurface == aThis->myMaster.hWlSurface.get()) {
+                    // pointer over client-side decorations - show the zone-specific cursor
+                    aThis->myWlCsd.FramePtX = wl_fixed_to_double(theX);
+                    aThis->myWlCsd.FramePtY = wl_fixed_to_double(theY);
+                    const StWlCsdZone aZone = stWlCsdHitTest(aThis, aThis->myWlCsd.FramePtX, aThis->myWlCsd.FramePtY);
+                    aThis->myMaster.stWlDisplay->setCursor(thePointer, theSerial, aThis->myMaster.wlBufScale,
+                                                           stWlCsdCursorName(aZone));
+                    stWlCsdSetHover(aThis, aZone);
+                    return;
+                }
+                if (theSurface == aThis->myMaster.hWlSurface.get()
+                 || theSurface == aThis->myMaster.hWindowContent.get()) {
+                    if (aThis->attribs.ToHideCursor) {
+                        wl_pointer_set_cursor(thePointer, theSerial, nullptr, 0, 0);
+                    } else {
+                        aThis->myMaster.stWlDisplay->setCursor(thePointer, theSerial, aThis->myMaster.wlBufScale);
+                    }
+                }
+                aThis->myIsPreciseCursor = true;
+                stWlUpdateMousePos(aThis, wl_fixed_to_double(theX), wl_fixed_to_double(theY));
+            },
+            .leave = [](void* theData, wl_pointer* , uint32_t theSerial, wl_surface* ) {
+                StWindowImpl* aThis = (StWindowImpl* )theData;
+                aThis->myWlSerial = theSerial;
+                if (aThis->myWlPtrSurface == aThis->myMaster.hWlSurface.get()) {
+                    stWlCsdSetHover(aThis, ST_WL_CSD_NONE);
+                }
+                aThis->myWlPtrSurface = nullptr;
+            },
+            .motion = [](void* theData, wl_pointer* , uint32_t , wl_fixed_t theX, wl_fixed_t theY) {
+                StWindowImpl* aThis = (StWindowImpl* )theData;
+                aThis->myIsPreciseCursor = true;
+                if (aThis->myMaster.isCsdFrame
+                 && aThis->myWlPtrSurface == aThis->myMaster.hWlSurface.get()) {
+                    // pointer over client-side decorations - update the hover cursor
+                    aThis->myWlCsd.FramePtX = wl_fixed_to_double(theX);
+                    aThis->myWlCsd.FramePtY = wl_fixed_to_double(theY);
+                    if (aThis->myWlCsd.IsMovePending) {
+                        // dragging the maximized window by the title unmaximizes it
+                        // and starts the interactive move (KDE-like behavior)
+                        const double aDx = std::abs(aThis->myWlCsd.FramePtX - aThis->myWlCsd.MovePtX);
+                        const double aDy = std::abs(aThis->myWlCsd.FramePtY - aThis->myWlCsd.MovePtY);
+                        if (aDx > THE_WL_CSD_DBLCLICK_DIST || aDy > THE_WL_CSD_DBLCLICK_DIST) {
+                            aThis->myWlCsd.IsMovePending = false;
+                            xdg_toplevel* aTop = aThis->myMaster.hXdgTop.get();
+                            wl_seat* aSeat = aThis->myMaster.stWlDisplay->getWlSeat();
+                            if (aTop != nullptr && aSeat != nullptr) {
+                                if (aThis->myWlCsd.IsMaximized) {
+                                    // restore the unmaximized window dimensions on the pending configure
+                                    stWlCsdUnmaximize(aThis, aTop);
+                                }
+                                xdg_toplevel_move(aTop, aSeat, aThis->myWlCsd.MoveSerial);
+                            }
+                        }
+                    }
+                    const StWlCsdZone aZone = stWlCsdHitTest(aThis, aThis->myWlCsd.FramePtX, aThis->myWlCsd.FramePtY);
+                    wl_pointer* aPointer = aThis->myMaster.stWlDisplay->getWlPointer();
+                    if (aPointer != nullptr) {
+                        aThis->myMaster.stWlDisplay->setCursor(aPointer, aThis->myWlSerial,
+                                                               aThis->myMaster.wlBufScale,
+                                                               stWlCsdCursorName(aZone));
+                    }
+                    stWlCsdSetHover(aThis, aZone);
+                    return;
+                }
+                stWlUpdateMousePos(aThis, wl_fixed_to_double(theX), wl_fixed_to_double(theY));
+            },
+            .button = [](void* theData, wl_pointer* , uint32_t theSerial, uint32_t theTime,
+                         uint32_t theButton, uint32_t theState) {
+                StWindowImpl* aThis = (StWindowImpl* )theData;
+                aThis->myWlSerial = theSerial;
+                if (aThis->myMaster.isCsdFrame
+                 && aThis->myWlPtrSurface == aThis->myMaster.hWlSurface.get()) {
+                    // pointer over client-side decorations - handle move/resize/close
+                    stWlCsdHandleButton(aThis, theSerial, theTime, theButton, theState);
+                    return;
+                }
+                StVirtButton aMouseBtn = ST_NOMOUSE;
+                switch (theButton) {
+                    case BTN_LEFT:   aMouseBtn = ST_MOUSE_LEFT;   break;
+                    case BTN_RIGHT:  aMouseBtn = ST_MOUSE_RIGHT;  break;
+                    case BTN_MIDDLE: aMouseBtn = ST_MOUSE_MIDDLE; break;
+                    default:         return;
+                }
+                aThis->myStEvent.Button.Time    = aThis->getEventTime(theTime);
+                aThis->myStEvent.Button.Button  = aMouseBtn;
+                aThis->myStEvent.Button.Buttons = 0;
+                aThis->myStEvent.Button.PointX  = aThis->myMousePt.x();
+                aThis->myStEvent.Button.PointY  = aThis->myMousePt.y();
+                if (theState == WL_POINTER_BUTTON_STATE_PRESSED) {
+                    aThis->myStEvent.Type = stEvent_MouseDown;
+                    aThis->signals.onMouseDown->emit(aThis->myStEvent.Button);
+                } else {
+                    aThis->myStEvent.Type = stEvent_MouseUp;
+                    aThis->signals.onMouseUp->emit(aThis->myStEvent.Button);
+                }
+                aThis->checkDoubleClick(aThis->myStEvent.Button);
+            },
+            .axis = [](void* theData, wl_pointer* , uint32_t theTime, uint32_t theAxis, wl_fixed_t theValue) {
+                StWindowImpl* aThis = (StWindowImpl* )theData;
+                if (theAxis != WL_POINTER_AXIS_VERTICAL_SCROLL) {
+                    return;
+                }
+            #if defined(WL_POINTER_AXIS_VALUE120_SINCE_VERSION)
+                // precise value120 events are handled by a dedicated listener on modern seats
+                wl_pointer* aPointer = aThis->myMaster.stWlDisplay->getWlPointer();
+                if (aPointer != nullptr && wl_pointer_get_version(aPointer) >= 8) {
+                    return;
+                }
+            #endif
+                // one wheel notch per event on legacy seats
+                aThis->myStEvent.Type = stEvent_Scroll;
+                aThis->myStEvent.Scroll.Time   = aThis->getEventTime(theTime);
+                aThis->myStEvent.Scroll.PointX = aThis->myMousePt.x();
+                aThis->myStEvent.Scroll.PointY = aThis->myMousePt.y();
+                aThis->myStEvent.Scroll.StepsX = 0;
+                aThis->myStEvent.Scroll.StepsY = wl_fixed_to_double(theValue) < 0.0 ? 1 : -1;
+                aThis->myStEvent.Scroll.DeltaX = 0.0;
+                aThis->myStEvent.Scroll.DeltaY = aThis->myStEvent.Scroll.StepsY;
+                aThis->myStEvent.Scroll.IsFromMultiTouch = false;
+                aThis->signals.onScroll->emit(aThis->myStEvent.Scroll);
+            },
+            .frame = [](void* , wl_pointer* ) {},
+            .axis_source = [](void* , wl_pointer* , uint32_t ) {},
+            .axis_stop = [](void* , wl_pointer* , uint32_t , uint32_t ) {},
+            .axis_discrete = [](void* , wl_pointer* , uint32_t , int32_t ) {},
+        #if defined(WL_POINTER_AXIS_VALUE120_SINCE_VERSION)
+            .axis_value120 = [](void* theData, wl_pointer* , uint32_t theAxis, int32_t theValue120) {
+                StWindowImpl* aThis = (StWindowImpl* )theData;
+                if (theAxis != WL_POINTER_AXIS_VERTICAL_SCROLL || theValue120 == 0) {
+                    return;
+                }
+                aThis->myStEvent.Type = stEvent_Scroll;
+                aThis->myStEvent.Scroll.Time   = aThis->getEventTime(); // not time from event?
+                aThis->myStEvent.Scroll.PointX = aThis->myMousePt.x();
+                aThis->myStEvent.Scroll.PointY = aThis->myMousePt.y();
+                aThis->myStEvent.Scroll.StepsX = 0;
+                aThis->myStEvent.Scroll.StepsY = -(theValue120 / 120);
+                aThis->myStEvent.Scroll.DeltaX = 0.0;
+                aThis->myStEvent.Scroll.DeltaY = aThis->myStEvent.Scroll.StepsY;
+                aThis->myStEvent.Scroll.IsFromMultiTouch = false;
+                aThis->signals.onScroll->emit(aThis->myStEvent.Scroll);
+            },
+            .axis_relative_direction = [](void* , wl_pointer* , uint32_t , uint32_t ) {
+                // to suppress warning
+            },
+        #endif
+        };
+        wl_pointer_add_listener(aPointer, &aPointerListener, this);
+        myWlInput.Pointer = aPointer;
+    }
+    wl_keyboard* aKeyboard = myMaster.stWlDisplay->getWlKeyboard();
+    if ((theSeatCaps & WL_SEAT_CAPABILITY_KEYBOARD) == 0) {
+        aKeyboard = nullptr;
+        myWlInput.Keyboard = nullptr;
+    }
+    if (aKeyboard != nullptr && aKeyboard != myWlInput.Keyboard) {
+        ST_DEBUG_LOG("WL: attach keyboard listener");
+        static const wl_keyboard_listener aKeyboardListener = {
+            .keymap = [](void* theData, wl_keyboard* , uint32_t theFormat, int32_t theFd, uint32_t theSize) {
+                StWindowImpl* aThis = (StWindowImpl* )theData;
+                aThis->wlParseKeymap(theFormat, theFd, theSize);
+            },
+            .enter = [](void* theData, wl_keyboard* , uint32_t , wl_surface* , wl_array* theKeys) {
+                StWindowImpl* aThis = (StWindowImpl* )theData;
+
+                const uint32_t* aKeyIter = (const uint32_t* )theKeys->data;
+                for (size_t aKeyNb = theKeys->size / sizeof(uint32_t); aKeyNb != 0; --aKeyNb, ++aKeyIter) {
+                    // wl_keyboard.key values are evdev codes; xkb keycode = evdev + 8
+                    const StVirtKey aVk = stWlKeymapKey2Vk(aThis->myXkbCommon.Keymap, aThis->myXkbCommon.State, xkb_keycode_t(*aKeyIter) + 8);
+                    if (aVk != ST_VK_NULL) {
+                        aThis->myKeysState.keyDown(aVk, aThis->getEventTime());
+                    }
+                }
+            },
+            .leave = [](void* theData, wl_keyboard* , uint32_t , wl_surface* ) {
+                StWindowImpl* aThis = (StWindowImpl* )theData;
+                aThis->wlKeyRepeatReset();
+                aThis->handleFocusLost();
+            },
+            .key = [](void* theData, wl_keyboard* , uint32_t , uint32_t theTime,
+                      uint32_t theKey, uint32_t theState) {
+                ((StWindowImpl* )theData)->wlHandleKey(theTime, theKey, theState);
+            },
+            .modifiers = [](void* theData, wl_keyboard* , uint32_t ,
+                            uint32_t theDepressed, uint32_t theLatched, uint32_t theLocked,
+                            uint32_t theGroup) {
+                StWindowImpl* aThis = (StWindowImpl* )theData;
+                if (aThis->myXkbCommon.State != nullptr) {
+                    xkb_state_update_mask(aThis->myXkbCommon.State,
+                                          theDepressed, theLatched, theLocked,
+                                          0, 0, theGroup);
+                }
+            },
+            .repeat_info = [](void* theData, wl_keyboard* , int32_t theRate, int32_t theDelay) {
+                StWindowImpl* aThis = (StWindowImpl* )theData;
+                // the compositor does not auto-repeat keys itself - the client is expected to synthesize repeats
+                ST_DEBUG_LOG("WL: keyboard repeat rate " + StString(theRate) + " Hz, delay " + StString(theDelay) + " ms");
+                aThis->myWlKeyRepeat.RateHz  = theRate;
+                aThis->myWlKeyRepeat.DelayMs = theDelay;
+                if (theRate <= 0) {
+                    aThis->wlKeyRepeatReset();
+                } else if (aThis->myWlKeyRepeat.IsHeld) {
+                    // a key is already held down - reschedule it with the new parameters
+                    aThis->myWlKeyRepeat.DueTime = aThis->getEventTime() + double(theDelay) * 0.001;
+                }
+            },
+        };
+        wl_keyboard_add_listener(aKeyboard, &aKeyboardListener, this);
+        myWlInput.Keyboard = aKeyboard;
+    }
+    wl_touch* aTouch = myMaster.stWlDisplay->getWlTouch();
+    if ((theSeatCaps & WL_SEAT_CAPABILITY_TOUCH) == 0) {
+        aTouch = nullptr;
+        myWlInput.Touch = nullptr;
+    }
+    if (aTouch != nullptr && aTouch != myWlInput.Touch) {
+        ST_DEBUG_LOG("WL: attach touch listener");
+        static const wl_touch_listener aTouchListener = {
+            .down = [](void* theData, wl_touch* , uint32_t , uint32_t theTime,
+                       wl_surface* theSurface, int32_t theId, wl_fixed_t theX, wl_fixed_t theY) {
+                StWindowImpl* aThis = (StWindowImpl* )theData;
+                if (theSurface != aThis->myMaster.hWindowContent.get()) {
+                    return;
+                }
+                aThis->myStEvent.Touch.Time = aThis->getEventTime(theTime);
+                aThis->myStEvent.Touch.Type = stEvent_TouchDown;
+                const StPointD_t aPos = stWlTouchNormalizedPos(aThis, wl_fixed_to_double(theX), wl_fixed_to_double(theY));
+                StTouch aTouch;
+                aTouch.Id       = size_t(theId);
+                aTouch.DeviceId = 0;
+                aTouch.OnScreen = true;
+                aTouch.PointX = float(aPos.x());
+                aTouch.PointY = float(aPos.y());
+                aThis->myStEvent.Touch.removeTouchById(aTouch.Id);
+                aThis->myStEvent.Touch.addTouch(aTouch);
+                if (aThis->myStEvent.Touch.NbTouches == 1) {
+                    // simulate mouse click on the single touch (like Android path)
+                    aThis->myMousePt = aPos;
+                    aThis->myIsPreciseCursor = false;
+                    aThis->myStEvent.Type           = stEvent_MouseDown;
+                    aThis->myStEvent.Button.Time    = aThis->myStEvent.Touch.Time;
+                    aThis->myStEvent.Button.Button  = ST_MOUSE_LEFT;
+                    aThis->myStEvent.Button.Buttons = 0;
+                    aThis->myStEvent.Button.PointX  = aPos.x();
+                    aThis->myStEvent.Button.PointY  = aPos.y();
+                    aThis->signals.onMouseDown->emit(aThis->myStEvent.Button);
+                } else if (aThis->myStEvent.Touch.NbTouches == 2) {
+                    // emit special event to cancel previously simulated click (like Android path)
+                    aThis->myStEvent.Type           = stEvent_MouseCancel;
+                    aThis->myStEvent.Button.Time    = aThis->myStEvent.Touch.Time;
+                    aThis->myStEvent.Button.Button  = ST_MOUSE_LEFT;
+                    aThis->myStEvent.Button.Buttons = 0;
+                    aThis->myStEvent.Button.PointX  = aThis->myMousePt.x();
+                    aThis->myStEvent.Button.PointY  = aThis->myMousePt.y();
+                    aThis->signals.onMouseUp->emit(aThis->myStEvent.Button);
+                }
+            },
+            .up = [](void* theData, wl_touch* , uint32_t , uint32_t theTime, int32_t theId) {
+                StWindowImpl* aThis = (StWindowImpl* )theData;
+                const StTouch aLifted = aThis->myStEvent.Touch.findTouchById(size_t(theId));
+                if (!aLifted.isDefined()
+                 || !aThis->myStEvent.Touch.removeTouchById(size_t(theId))) {
+                    return; // touch was not tracked (e.g. started on another surface)
+                }
+                aThis->myStEvent.Touch.Time = aThis->getEventTime(theTime);
+                aThis->myStEvent.Touch.Type = stEvent_TouchUp;
+                if (aThis->myStEvent.Touch.NbTouches == 0) {
+                    // mouse unclick on the last touched point (like Android path)
+                    const StPointD_t aPos(aLifted.PointX, aLifted.PointY);
+                    aThis->myMousePt = aPos;
+                    aThis->myIsPreciseCursor = false;
+                    aThis->myStEvent.Type           = stEvent_MouseUp;
+                    aThis->myStEvent.Button.Time    = aThis->myStEvent.Touch.Time;
+                    aThis->myStEvent.Button.Button  = ST_MOUSE_LEFT;
+                    aThis->myStEvent.Button.Buttons = 0;
+                    aThis->myStEvent.Button.PointX  = aPos.x();
+                    aThis->myStEvent.Button.PointY  = aPos.y();
+                    aThis->signals.onMouseUp->emit(aThis->myStEvent.Button);
+                }
+            },
+            .motion = [](void* theData, wl_touch* , uint32_t theTime, int32_t theId, wl_fixed_t theX, wl_fixed_t theY) {
+                StWindowImpl* aThis = (StWindowImpl* )theData;
+                StTouch aTouch = aThis->myStEvent.Touch.findTouchById(size_t(theId));
+                if (!aTouch.isDefined()) {
+                    return; // touch was not tracked (e.g. started on another surface)
+                }
+                aThis->myStEvent.Touch.Time = aThis->getEventTime(theTime);
+                if (aThis->myStEvent.Touch.Type != stEvent_TouchDown) {
+                    aThis->myStEvent.Touch.Type = stEvent_TouchMove;
+                }
+                const StPointD_t aPos = stWlTouchNormalizedPos(aThis, wl_fixed_to_double(theX), wl_fixed_to_double(theY));
+                for (int aTouchIter = 0; aTouchIter < aThis->myStEvent.Touch.NbTouches; ++aTouchIter) {
+                    if (aThis->myStEvent.Touch.Touches[aTouchIter].Id == aTouch.Id) {
+                        aThis->myStEvent.Touch.Touches[aTouchIter].PointX = float(aPos.x());
+                        aThis->myStEvent.Touch.Touches[aTouchIter].PointY = float(aPos.y());
+                    }
+                }
+                if (aThis->myStEvent.Touch.NbTouches == 1) {
+                    // single touch dragging is reported as the mouse move (like Android path)
+                    aThis->myMousePt = aPos;
+                    aThis->myIsPreciseCursor = false;
+                }
+            },
+            .frame = [](void* theData, wl_touch* ) {
+                StWindowImpl* aThis = (StWindowImpl* )theData;
+                if (aThis->myStEvent.Touch.Type != stEvent_None) {
+                    aThis->doTouch(aThis->myStEvent.Touch);
+                    aThis->myStEvent.Touch.Type = stEvent_None;
+                }
+            },
+            .cancel = [](void* theData, wl_touch* ) {
+                StWindowImpl* aThis = (StWindowImpl* )theData;
+                aThis->myStEvent.Touch.Time = aThis->getEventTime();
+                aThis->myStEvent.Touch.Type = stEvent_TouchCancel;
+                aThis->doTouch(aThis->myStEvent.Touch);
+                aThis->myStEvent.Touch.clearTouches();
+                aThis->myStEvent.Touch.Type = stEvent_None;
+            },
+            .shape = [](void* , wl_touch* , int32_t , wl_fixed_t , wl_fixed_t ) {},
+            .orientation = [](void* , wl_touch* , int32_t , wl_fixed_t ) {},
+        };
+        wl_touch_add_listener(aTouch, &aTouchListener, this);
+        myWlInput.Touch = aTouch;
+    }
 }
 
 void StWindowImpl::wlInitDataDevice() {

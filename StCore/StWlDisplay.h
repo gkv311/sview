@@ -11,6 +11,7 @@
 #if defined(__linux__) && defined(ST_HAVE_WAYLAND)
 
 #include <StStrings/StString.h>
+#include <StSlots/StSignal.h>
 #include <StTemplates/StHandle.h>
 #include <StTemplates/StRect.h>
 
@@ -102,6 +103,9 @@ class StWlDisplay {
 
     ST_LOCAL wl_seat* getWlSeat() const { return myWlSeat; }
 
+    /** Return the current wl_seat capability mask (0 when the seat is unknown). */
+    ST_LOCAL uint32_t getSeatCaps() const { return mySeatCaps; }
+
     ST_LOCAL xdg_wm_base* getXdgWmBase() const { return myWlXdgWmBase; }
 
     /** Return decoration manager or NULL when unsupported by the compositor. */
@@ -150,10 +154,20 @@ class StWlDisplay {
     /** Wrapper over wl_surface_set_buffer_scale. */
     ST_LOCAL int32_t setWlSurfaceBufferScale(wl_surface* theSurf, int32_t theScale);
 
+        public: //! @name signals
+
+    struct {
+        StSignal<void (uint32_t )> onSeatCapabilities; //!< new wl_seat capability mask after input devices appear/disappear
+    } signals;
+
         private:
+
+    /** Invalidate cached proxies bound under the specified registry name (wl_registry.global_remove). */
+    ST_LOCAL void removeGlobal(uint32_t theId);
 
     struct WlOutputInfo {
         wl_output* Output = nullptr;
+        uint32_t   Id     = 0;    //!< registry name of the output
         int32_t    Scale  = 0;
         int32_t    PosX   = 0; //!< output position in global compositor space (logical)
         int32_t    PosY   = 0;
@@ -184,6 +198,15 @@ class StWlDisplay {
     zxdg_decoration_manager_v1* myWlDecorMgr = nullptr;
     wl_data_device_manager*     myWlDataDevMgr = nullptr;
     wl_subcompositor*           myWlSubComp = nullptr;
+
+    uint32_t myWlIdCompositor = 0; //!< registry name of the bound wl_compositor
+    uint32_t myWlIdShm        = 0; //!< registry name of the bound wl_shm
+    uint32_t myWlIdSeat       = 0; //!< registry name of the bound wl_seat
+    uint32_t myWlIdXdgWmBase  = 0; //!< registry name of the bound xdg_wm_base
+    uint32_t myWlIdDecorMgr   = 0; //!< registry name of the bound zxdg_decoration_manager_v1
+    uint32_t myWlIdDataDevMgr = 0; //!< registry name of the bound wl_data_device_manager
+    uint32_t myWlIdSubComp    = 0; //!< registry name of the bound wl_subcompositor
+    uint32_t mySeatCaps       = 0; //!< last reported wl_seat capability mask
 
     std::vector<WlOutputInfo> myWlOutputs;
 
