@@ -634,6 +634,8 @@ bool StImageLoader::loadImage(const std::shared_ptr<StFileNode>& theSource,
         anImgInfo->Info.add(StArgument(tr(INFO_PIXEL_FORMAT),
                                        aFormatL));
     }
+    anImgInfo->Info.add(StArgument(tr(INFO_COLOR_SPACE),
+                                   StImage::formatImgColorPrimaries(anImageFileL->getColorPrimaries())));
     anImgInfo->Info.add(StArgument(tr(INFO_LOAD_TIME), StString(aLoadTimeMSec) + " " + tr(INFO_TIME_MSEC)));
     myLock.lock();
     myImgInfo = anImgInfo;

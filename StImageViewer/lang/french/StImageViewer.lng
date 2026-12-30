@@ -138,6 +138,7 @@
 ?5009=(does not match metadata)
 ?5011=(does not stored in metadata,\nbut detected from file name)
 5012=Modèle colorimétrique
+?5013=Color space
 5100=JPEG commentaire
 5101=JPS commentaire
 5200=Camera Maker

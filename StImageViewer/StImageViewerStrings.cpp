@@ -308,6 +308,8 @@ void loadDefaults(StLangMap& theStrings) {
                "Pixel format");
     theStrings(INFO_COLOR_MODEL,
                "Color model");
+    theStrings(INFO_COLOR_SPACE,
+               "Color space");
     theStrings(INFO_NO_SRCFORMAT,
                "(does not stored in metadata)");
     theStrings(INFO_WRONG_SRCFORMAT,

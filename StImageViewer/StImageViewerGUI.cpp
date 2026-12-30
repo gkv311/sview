@@ -563,6 +563,18 @@ StGLMenu* StImageViewerGUI::createOutputMenu() {
     return aMenu;
 }
 
+static StString formatOutColorSpace(const StWinColorSpace theApplied,
+                                    const bool            theToRequestP3) {
+    switch(theApplied) {
+        case ST_WIN_COLORSPACE_P3:   return "Display P3";
+        case ST_WIN_COLORSPACE_AUTO: return "Display P3 (auto)";
+        case ST_WIN_COLORSPACE_SRGB: break;
+    }
+    return theToRequestP3
+         ? StString("sRGB (Display P3 requested but unsupported)")
+         : StString("sRGB");
+}
+
 void StImageViewerGUI::doAboutProgram(const size_t ) {
     const StGLVec3 THE_WHITE(1.0f, 1.0f, 1.0f);
     const StString anAbout = tr(ABOUT_DPLUGIN_NAME) + '\n'
@@ -571,11 +583,13 @@ void StImageViewerGUI::doAboutProgram(const size_t ) {
 
     StArgumentsMap anInfo;
     anInfo.add(StDictEntry("CPU cores", StString(StThread::countLogicalProcessors()) + StString(" logical processor(s)")));
+    getContext().stglFullInfo(anInfo);
     const StString aBackendName = myWindow->getBackendName();
     if (!aBackendName.isEmpty()) {
         anInfo.add(StDictEntry("Window backend", aBackendName));
     }
-    getContext().stglFullInfo(anInfo);
+    anInfo.add(StDictEntry("Colorspace", formatOutColorSpace(myWindow->getColorSpace(),
+                                                             myPlugin->params.ToUseWideGamut->getValue())));
 
     StGLMessageBox* aDialog = new StGLMessageBox(this, tr(MENU_HELP_ABOUT), "", scale(512), scale(300));
     StGLTable* aTable = new StGLTable(aDialog->getContent(), 0, 0, StGLCorner(ST_VCORNER_TOP, ST_HCORNER_CENTER));

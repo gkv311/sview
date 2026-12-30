@@ -137,6 +137,7 @@
 5009=(no coincide con los metadatos)
 5011=(no almacenado en los metadatos,\npero detectado en el nombre de archivo)
 5012=Modelo de color
+?5013=Color space
 5100=Comentario JPEG
 5101=Comentario JPS
 5200=Marca de la cámara

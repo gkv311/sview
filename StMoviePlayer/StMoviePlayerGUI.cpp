@@ -941,6 +941,18 @@ StGLMenu* StMoviePlayerGUI::createFpsMenu() {
     return aMenu;
 }
 
+static StString formatOutColorSpace(const StWinColorSpace theApplied,
+                                    const bool            theToRequestP3) {
+    switch(theApplied) {
+        case ST_WIN_COLORSPACE_P3:   return "Display P3";
+        case ST_WIN_COLORSPACE_AUTO: return "Display P3 (auto)";
+        case ST_WIN_COLORSPACE_SRGB: break;
+    }
+    return theToRequestP3
+         ? StString("sRGB (Display P3 requested but unsupported)")
+         : StString("sRGB");
+}
+
 void StMoviePlayerGUI::doAboutProgram(const size_t ) {
     const StGLVec3 THE_WHITE(1.0f, 1.0f, 1.0f);
     const StString anAbout = tr(ABOUT_DPLUGIN_NAME) + '\n'
@@ -953,12 +965,14 @@ void StMoviePlayerGUI::doAboutProgram(const size_t ) {
 
     StDictionary anInfo;
     anInfo.add(StDictEntry("CPU cores", StString(StThread::countLogicalProcessors()) + StString(" logical processor(s)")));
+    getContext().stglFullInfo(anInfo);
+    anInfo.add(StDictEntry("Display Scale", StString(myWindow->getMonitors()[myWindow->getPlacement().center()].getScale()) + "x"));
     const StString aBackendName = myWindow->getBackendName();
     if (!aBackendName.isEmpty()) {
         anInfo.add(StDictEntry("Window backend", aBackendName));
     }
-    getContext().stglFullInfo(anInfo);
-    anInfo.add(StDictEntry("Display Scale", StString(myWindow->getMonitors()[myWindow->getPlacement().center()].getScale()) + "x"));
+    anInfo.add(StDictEntry("Colorspace", formatOutColorSpace(myWindow->getColorSpace(),
+                                                             myPlugin->params.ToUseWideGamut->getValue())));
 
     // OpenAL info
     myPlugin->myVideo->getAlInfo(anInfo);

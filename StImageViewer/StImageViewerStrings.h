@@ -195,6 +195,7 @@ namespace StImageViewerStrings {
         INFO_WRONG_SRCFORMAT   = 5009,
         INFO_NO_SRCFORMAT_EX   = 5011,
         INFO_COLOR_MODEL       = 5012,
+        INFO_COLOR_SPACE       = 5013,
 
         // metadata keys
         METADATA_JPEG_COMMENT     = 5100,

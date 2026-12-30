@@ -96,6 +96,9 @@ class StImage {
     ST_CPPEXPORT static StString formatImgColorModel(ImgColorModel theColorModel);
     ST_LOCAL inline StString formatImgColorModel() const { return formatImgColorModel(myColorModel); }
 
+    ST_CPPEXPORT static StString formatImgColorPrimaries(ImgColorPrimaries thePrimaries);
+    ST_LOCAL inline StString formatImgColorPrimaries() const { return formatImgColorPrimaries(myColorPrimaries); }
+
     /**
      * Format image pixel format.
      * @sa stAV::PIX_FMT::getString()

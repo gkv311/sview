@@ -36,6 +36,15 @@ StString StImage::formatImgColorModel(ImgColorModel theColorModel) {
 #endif
 }
 
+StString StImage::formatImgColorPrimaries(ImgColorPrimaries thePrimaries) {
+    switch(thePrimaries) {
+        case ImgPrimaries_Unknown:   return "sRGB (assumed)";
+        case ImgPrimaries_Srgb:      return "sRGB";
+        case ImgPrimaries_DisplayP3: return "Display P3";
+    }
+    return StString("UNKNOWN[") + thePrimaries + "]";
+}
+
 const char* StImage::formatImgPixelFormat() const {
     switch(myColorModel) {
         case ImgColor_RGB:
