@@ -59,10 +59,10 @@
 1284=Hemisferio
 1285=Orientación de pista
 1286=Orientación de pista (deficiente)
-?1288=Apply to all files
+1288=Conservar el modo panorama
 1291=Cubemap 6x1 - voltear Z
 1292=Cubemap 3x2 - voltear Z
-?1293=Equiangular cubemap
+1293=Cubemap equiangular
 1294=Teatro
 1400=Cambiar dispositivo
 1401=Acerca del complemento...
@@ -96,8 +96,8 @@
 1710=Ocultar la barra de navegación del sistema
 1711=Abrir el último archivo visto al iniciar
 1712=JPS/PNS ve intercambio orden
-?1713=Prefer Deep Color (30-bit RGB)
-?1714=Save cross-eyed stereopair
+1713=Preferir color profundo (RGB de 30 bits)
+1714=Guardar el par estéreo para vista cruzada
 2000=Elije el archivo de imagen para abrir
 2001=Elige el archivo de la imagen IZQUIERDA para abrir
 2002=Elije el archivo de la imagen DERECHA para abrir
@@ -137,7 +137,7 @@
 5009=(no coincide con los metadatos)
 5011=(no almacenado en los metadatos,\npero detectado en el nombre de archivo)
 5012=Modelo de color
-?5013=Color space
+5013=Espacio de color
 5100=Comentario JPEG
 5101=Comentario JPS
 5200=Marca de la cámara
