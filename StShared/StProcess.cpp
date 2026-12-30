@@ -1,5 +1,5 @@
 /**
- * Copyright © 2009-2014 Kirill Gavrilov <kirill@sview.ru>
+ * Copyright © 2009-2026 Kirill Gavrilov <kirill@sview.ru>
  *
  * This code is licensed under MIT license (see docs/license-mit.txt for details).
  */
@@ -16,6 +16,16 @@
 #else
     #include <unistd.h>
     #include <sys/wait.h>
+
+    #if !defined(__ANDROID__) // || __ANDROID_API__ >= 28
+        #include <spawn.h> // posix_spawnp()
+    #endif
+
+    #ifdef __APPLE__
+        #include <crt_externs.h> // _NSGetEnviron()
+    #else
+        extern char** environ; // declared by <unistd.h> on Linux, but not by every POSIX libc
+    #endif
 #endif
 
 #if defined(__APPLE__)
@@ -337,30 +347,36 @@ bool StProcess::execProcessAny(const StString& theExecutablePath,
     CloseHandle(aProcessInfo.hProcess);
     CloseHandle(aProcessInfo.hThread);
     return true;
+#elif defined(__ANDROID__) // && __ANDROID_API__ < 28
+    // this function is not needed anyway
+    (void)theArguments;
+    return false;
 #else
-    char** anArgList = new char*[theArguments.size() + 2];
-    anArgList[0] = (char* )theExecutablePath.toCString();
-    for(size_t anArgId = 0; anArgId < theArguments.size(); ++anArgId) {
-        anArgList[anArgId + 1] = (char* )theArguments[anArgId].toCString();
+    // build the arguments list as pointers into theArguments strings,
+    // which are guaranteed to be alive during the call
+    std::vector<const char*> anArgList;
+    anArgList.reserve(theArguments.size() + 2);
+    anArgList.push_back(theExecutablePath.toCString());
+    for (const StString& anArg : theArguments) {
+        anArgList.push_back(anArg.toCString());
     }
-    anArgList[theArguments.size() + 1] = nullptr;
+    anArgList.push_back(nullptr);
 
-    pid_t aChildPid = vfork();
-    if(aChildPid == -1) {
-        // fork fail
-        delete[] anArgList;
-        return false;
-    } else if(aChildPid != 0) {
-        // parent process give the control only after child
-        // calls exit() or exec() functions
-        delete[] anArgList;
-        return true;
-    }
+    // a shared library must fetch the environment via _NSGetEnviron() on macOS,
+    // the direct ::environ symbol gives a stale copy there
+#ifdef __APPLE__
+    char** anEnvList = *_NSGetEnviron();
+#else
+    char** anEnvList = environ;
+#endif
 
-    // child process
-    execvp(theExecutablePath.toCString(), anArgList);
-    // fail
-    _exit(1);
+    // a name without slashes is looked up in $PATH, a path with a slash is used as-is;
+    // spawn errors including exec failure are reported as the return code instead of being silently swallowed
+    pid_t aChildPid = -1;
+    const int aSpawnResult = posix_spawnp(&aChildPid, theExecutablePath.toCString(),
+                                          nullptr, nullptr,
+                                          const_cast<char**>(anArgList.data()), anEnvList);
+    return aSpawnResult == 0;
 #endif
 }
 
