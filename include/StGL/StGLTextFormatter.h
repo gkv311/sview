@@ -44,6 +44,14 @@ class StGLTextFormatter {
         Parser_LiteHTML,  //!< process minimal set of HTML tags but print unknown tags as is (save for unknown source)
     };
 
+    /**
+     * Formatted line description (non-empty lines only).
+     */
+    struct StGLTextLine {
+        size_t RectFrom; //!< index of the first glyph rect on the line
+        size_t RectTo;   //!< index of the last glyph rect on the line (inclusive)
+    };
+
         public:
 
     /**
@@ -165,6 +173,34 @@ class StGLTextFormatter {
         theBndBox.bottom() = theBndBox.top() - myLineSpacing * GLfloat(myLinesNb);
     }
 
+    /**
+     * @return formatted lines (non-empty ones) in glyph rect index ranges.
+     */
+    ST_LOCAL const std::vector<StGLTextLine>& getLines() const {
+        return myLines;
+    }
+
+    /**
+     * @return formatted glyph rectangles (pixel bounds per glyph).
+     */
+    ST_LOCAL const std::vector<StGLTile>& getRects() const {
+        return myRects;
+    }
+
+    /**
+     * @return character index (in the formatted string) per glyph rect.
+     */
+    ST_LOCAL const std::vector<size_t>& getRectCharIds() const {
+        return myRectCharIds;
+    }
+
+    /**
+     * @return line spacing in pixels.
+     */
+    ST_LOCAL GLfloat getLineSpacing() const {
+        return myLineSpacing;
+    }
+
         protected: //! @name class auxiliary methods
 
     /**
@@ -190,6 +226,8 @@ class StGLTextFormatter {
     StGLVec2              myPen;           //!< current pen position
     std::vector<StGLTile> myRects;         //!< glyphs rectangles
     size_t                myRectsNb;       //!< rectangles number
+    std::vector<size_t>   myRectCharIds;   //!< character index per glyph rect
+    std::vector<StGLTextLine> myLines;     //!< formatted lines (rect index ranges)
     GLfloat               myLineSpacing;   //!< line spacing (computed as maximum of all fonts involved in text formatting)
     GLfloat               myAscender;      //!<
     bool                  myIsFormatted;   //!< formatting state

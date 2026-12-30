@@ -12,6 +12,7 @@
 
 #include <StSettings/StParam.h>
 #include <StSlots/StAction.h>
+#include <StSlots/StSignal.h>
 #include <StStrings/StLangMap.h>
 
 #include <vector>
@@ -179,6 +180,24 @@ class StGLTable : public StGLWidget {
         return myItemMargins;
     }
 
+        public: //! @name signals
+
+    struct {
+        /**
+         * Offer text of a value item for copying into the system clipboard.
+         * @param theText      (StString& ) - selected text to copy.
+         * @param theToConsume (bool& ) - set to true by the owner if clipboard is available.
+         */
+        StSignal<void (StString&, bool& )> onClipboardCopy;
+
+        /**
+         * Request text from the system clipboard.
+         * @param theText      (StString& ) - fill with clipboard text.
+         * @param theToConsume (bool& ) - set to true by the owner on success.
+         */
+        StSignal<void (StString&, bool& )> onClipboardPaste;
+    } signals;
+
         protected: //! @name protected fields
 
     std::vector< std::vector<StGLTableItem*> >
@@ -190,6 +209,20 @@ class StGLTable : public StGLWidget {
     StMarginsI       myItemMargins;   //!< margins for all table elements
 
     bool             myIsInitialized; //!< cached initialization state
+
+        private:
+
+    /**
+     * Forward the clipboard copy request from a value item to the table owner.
+     */
+    ST_CPPEXPORT void doClipboardCopy(StString& theText,
+                                      bool&     theToConsume);
+
+    /**
+     * Forward the clipboard paste request from a value item to the table owner.
+     */
+    ST_CPPEXPORT void doClipboardPaste(StString& theText,
+                                       bool&     theToConsume);
 
 };
 

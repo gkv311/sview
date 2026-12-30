@@ -12,6 +12,7 @@
 #include <StGLWidgets/StGLMenuItem.h>
 #include <StGLWidgets/StGLRangeFieldFloat32.h>
 #include <StGLWidgets/StGLRootWidget.h>
+#include <StGLWidgets/StGLTextInput.h>
 
 #include <StGL/StGLContext.h>
 #include <StGLCore/StGLCore20.h>
@@ -135,15 +136,32 @@ void StGLTable::fillFromMap(const StDictionary& theMap,
         anItem.setRowSpan(1);
         anItem.setColSpan(1);
 
-        StGLTextArea* aText = new StGLTextArea(&anItem, 0, 0, StGLCorner(ST_VCORNER_TOP, ST_HCORNER_LEFT));
-        aText->setupAlignment(StGLTextFormatter::ST_ALIGN_X_LEFT,
-                              StGLTextFormatter::ST_ALIGN_Y_TOP);
+        StGLTextInput* aText = new StGLTextInput(&anItem, 0, 0, StGLCorner(ST_VCORNER_TOP, ST_HCORNER_LEFT));
+        aText->setReadOnly(true);
+        aText->setMultiline(true);
+        aText->changeMargins().left  = myRoot->scale(4);
+        aText->changeMargins().right = myRoot->scale(4);
+        aText->changeMargins().top   = myRoot->scale(2);
+        aText->setBackColor  (StGLVec3(0.12f, 0.12f, 0.12f));
+        aText->setBorderColor(StGLVec3(0.35f, 0.35f, 0.35f));
         aText->setText(aPair.getValue());
         aText->setTextColor(theTextColor);
         aText->stglInitAutoHeightWidth(aCol2MaxWidth);
+        aText->signals.onClipboardCopy  = stSlot(this, &StGLTable::doClipboardCopy);
+        aText->signals.onClipboardPaste = stSlot(this, &StGLTable::doClipboardPaste);
     }
 
     updateLayout();
+}
+
+void StGLTable::doClipboardCopy(StString& theText,
+                                bool&     theToConsume) {
+    signals.onClipboardCopy(theText, theToConsume);
+}
+
+void StGLTable::doClipboardPaste(StString& theText,
+                                 bool&     theToConsume) {
+    signals.onClipboardPaste(theText, theToConsume);
 }
 
 void StGLTable::fillFromParams(const StParamsList& theParams,

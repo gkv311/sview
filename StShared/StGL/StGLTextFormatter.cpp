@@ -84,6 +84,8 @@ void StGLTextFormatter::reset() {
     myRectsNb  = 0;
     myLineSpacing = myAscender = 0.0f;
     myRects.clear(); /// TODO - clear without setting each rectangle to default value
+    myRectCharIds.clear();
+    myLines.clear();
 }
 
 /**
@@ -228,9 +230,11 @@ void StGLTextFormatter::append(StGLContext&          theCtx,
     myString += theString;
 
     // first pass - render all symbols using associated font on single ZERO baseline
+    const size_t aCharBase = myString.getLength() - theString.getLength();
     StGLTile aTile;
     for (StUtf8Iter anIter = theString.iterator(); *anIter != 0 && anIter.getIndex() < theString.Length;) {
         const stUtf32_t aCharThis =   *anIter;
+        const size_t    aCharId   = aCharBase + anIter.getIndex();
         const stUtf32_t aCharNext = *++anIter;
 
         if (aCharThis == '\x0D') {
@@ -247,6 +251,7 @@ void StGLTextFormatter::append(StGLContext&          theCtx,
                             aCharThis, aCharNext,
                             aTile, myPen);
         myRects.push_back(aTile);
+        myRectCharIds.push_back(aCharId);
 
         ++myRectsNb;
     }
@@ -366,6 +371,10 @@ void StGLTextFormatter::newLine(const size_t theLastRect) {
         return;
     }
 
+    if(myRectLineStart <= theLastRect) {
+        myLines.push_back(StGLTextLine{myRectLineStart, theLastRect});
+    }
+
     myMoveVec.y() = myPenCurrLine;
     switch(myAlignX) {
         default:
@@ -414,6 +423,7 @@ void StGLTextFormatter::flipLeftRight(size_t theCharFrom, size_t theCharTo) {
     aRectLast.moveRightTo(aRight);
 
     std::reverse (myRects.begin() + theCharFrom, (theCharTo + 1) == myRects.size() ? myRects.end() : myRects.begin() + theCharTo + 1);
+    std::reverse (myRectCharIds.begin() + theCharFrom, (theCharTo + 1) == myRectCharIds.size() ? myRectCharIds.end() : myRectCharIds.begin() + theCharTo + 1);
 }
 
 void StGLTextFormatter::format(const GLfloat theWidth,
@@ -429,6 +439,7 @@ void StGLTextFormatter::format(const GLfloat theWidth,
     myTextWidth  = 0.0f;
     myAlignWidth = theWidth;
     myMoveVec.x() = myMoveVec.y() = 0.0f;
+    myLines.clear();
 
     // split text into lines and apply horizontal alignment
     myPenCurrLine = -myAscender;

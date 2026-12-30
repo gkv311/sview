@@ -61,8 +61,10 @@ bool StGLTextInput::stglInit() {
     if (!StGLTextArea::stglInit()) {
         return false;
     }
-    myTextWidth   = -1.0f; // single-line input - text is never wrapped
-    myToRecompute = true;
+    if (!myIsMultiline) {
+        myTextWidth   = -1.0f; // single-line input - text is never wrapped
+        myToRecompute = true;
+    }
     StGLContext& aCtx = getContext();
     mySelVertBuf.init(aCtx);
     myCursorVertBuf.init(aCtx);
@@ -81,39 +83,47 @@ void StGLTextInput::setCursorPos(size_t thePos,
     }
 }
 
-GLfloat StGLTextInput::cursorOffsetX(size_t theCharIndex) {
-    if (myFont.get() == nullptr) {
-        return 0.0f;
+void StGLTextInput::charPosition(size_t theCharIndex,
+                                 float& theX,
+                                 float& theTop,
+                                 float& theBottom) {
+    theX = theTop = theBottom = 0.0f;
+    const std::vector<StGLTile>& aRects = myFormatter.getRects();
+    const std::vector<size_t>& aRectCharIds = myFormatter.getRectCharIds();
+    const std::vector<StGLTextFormatter::StGLTextLine>& aLines = myFormatter.getLines();
+    if (aRects.empty() || aRectCharIds.size() != aRects.size() || aLines.empty()) {
+        return;
     }
-    std::shared_ptr<StGLFontEntry>& aFontGenEntry = myFont->changeFont();
-    if (aFontGenEntry.get() == nullptr) {
-        return 0.0f;
-    }
-    std::shared_ptr<StFTFont>& aFontGen = aFontGenEntry->getFont();
-    if (aFontGen.get() == nullptr || !aFontGen->isValid()) {
-        return 0.0f;
-    }
-    aFontGen->setActiveStyle(myFormatter.getDefaultStyle());
 
-    GLfloat aWidth = 0.0f;
-    size_t  aCharId = 0;
-    for(StUtf8Iter anIter = getText().iterator(); *anIter != 0 && aCharId < theCharIndex; ++anIter, ++aCharId) {
-        const stUtf32_t aCharThis = *anIter;
-        StUtf8Iter      aNextIter = anIter;
-        const stUtf32_t aCharNext = *++aNextIter;
-        if(aCharThis == '\x0D'
-        || aCharThis == '\x0A') {
+    // first glyph at/after the requested character
+    size_t aRectId = 0;
+    while (aRectId < aRectCharIds.size() && aRectCharIds[aRectId] < theCharIndex) {
+        ++aRectId;
+    }
+    if (aRectId >= aRectCharIds.size()) {
+        aRectId = aRectCharIds.size() - 1; // end of the text - right edge of the last glyph
+        theX = aRects[aRectId].px.right();
+    } else {
+        theX = aRects[aRectId].px.left();
+    }
+
+    // vertical bounds of the line containing the glyph
+    for (size_t aLineIter = 0; aLineIter < aLines.size(); ++aLineIter) {
+        const StGLTextFormatter::StGLTextLine& aLine = aLines[aLineIter];
+        if (aRectId < aLine.RectFrom
+        || aRectId > aLine.RectTo) {
             continue;
         }
-        const StFTFont::Subset          aSubset = StFTFont::subset(aCharThis);
-        std::shared_ptr<StGLFontEntry>& anEntry = myFont->changeFont(aSubset);
-        if (anEntry.get() != nullptr && anEntry->getFont().get() != nullptr) {
-            aWidth += anEntry->getFont()->getAdvanceX(aCharThis, aCharNext);
-        } else {
-            aWidth += aFontGen->getAdvanceX(aCharThis, aCharNext);
+        theTop    = aRects[aLine.RectFrom].px.top();
+        theBottom = aRects[aLine.RectFrom].px.bottom();
+        for (size_t aRectIter = aLine.RectFrom + 1; aRectIter <= aLine.RectTo; ++aRectIter) {
+            theTop    = stMax(theTop,    aRects[aRectIter].px.top());
+            theBottom = stMin(theBottom, aRects[aRectIter].px.bottom());
         }
+        return;
     }
-    return aWidth;
+    theTop    = aRects[aRectId].px.top();
+    theBottom = aRects[aRectId].px.bottom();
 }
 
 size_t StGLTextInput::charIndexAtPoint(const StPointD_t& thePointZo) {
@@ -121,29 +131,44 @@ size_t StGLTextInput::charIndexAtPoint(const StPointD_t& thePointZo) {
     const StPointI_t aPtPx(int(myRoot->getRectPx().width()  * thePointZo.x()),
                            int(myRoot->getRectPx().height() * thePointZo.y()));
     const GLfloat aLocalX = GLfloat(aPtPx.x() - aAbsRect.left() - myMargins.left);
+    const GLfloat aLocalY = GLfloat(aPtPx.y() - aAbsRect.top()  - myMargins.top);
 
     const StString& aText = getText();
     const size_t aLen = aText.getLength();
-    size_t aCharId = 0;
-    GLfloat aOffset = 0.0f;
-    for (StUtf8Iter anIter = aText.iterator(); *anIter != 0; ++anIter, ++aCharId) {
-        const stUtf32_t aCharThis = *anIter;
-        StUtf8Iter      aNextIter = anIter;
-        const stUtf32_t aCharNext = *++aNextIter;
-        GLfloat anAdvance = 0.0f;
-        if (aCharThis != '\x0D' && aCharThis != '\x0A') {
-            const StFTFont::Subset          aSubset = StFTFont::subset(aCharThis);
-            std::shared_ptr<StGLFontEntry>& anEntry = myFont->changeFont(aSubset);
-            anAdvance = (anEntry.get() != nullptr && anEntry->getFont().get() != nullptr)
-                      ? anEntry->getFont()->getAdvanceX(aCharThis, aCharNext)
-                      : 0.0f;
-        }
-        if (aLocalX <= aOffset + anAdvance * 0.5f) {
-            return aCharId;
-        }
-        aOffset += anAdvance;
+    const std::vector<StGLTile>& aRects = myFormatter.getRects();
+    const std::vector<size_t>& aRectCharIds = myFormatter.getRectCharIds();
+    const std::vector<StGLTextFormatter::StGLTextLine>& aLines = myFormatter.getLines();
+    if (aRects.empty()
+    || aRectCharIds.size() != aRects.size()
+    || aLines.empty()) {
+        return aLen; // not yet formatted
     }
-    return aLen;
+
+    // map the point onto a line
+    const GLfloat aFirstTopPx = GLfloat(myTextBndBox.top()) - aRects[aLines.front().RectFrom].px.top();
+    const GLfloat aSpacing    = stMax(myFormatter.getLineSpacing(), 1.0f);
+    const GLfloat aLineFloat  = (aLocalY - aFirstTopPx) / aSpacing + 0.5f;
+    const size_t  aLineId = (aLineFloat <= 0.0f)
+                          ? 0
+                          : stMin(size_t(aLineFloat), aLines.size() - 1);
+    const StGLTextFormatter::StGLTextLine& aLine = aLines[aLineId];
+
+    // map the point onto a character within the line
+    if (aLocalX < aRects[aLine.RectFrom].px.left()) {
+        return aRectCharIds[aLine.RectFrom];
+    }
+    for (size_t aRectId = aLine.RectFrom; aRectId <= aLine.RectTo; ++aRectId) {
+        const StGLRect& aRect = aRects[aRectId].px;
+        if (aLocalX >= aRect.right()) {
+            continue;
+        }
+        if (aLocalX > aRect.left()
+        && (aLocalX - aRect.left()) > 0.5f * (aRect.right() - aRect.left())) {
+            return stMin(aRectCharIds[aRectId] + 1, aLen); // past the middle of the glyph
+        }
+        return aRectCharIds[aRectId];
+    }
+    return stMin(aRectCharIds[aLine.RectTo] + 1, aLen);
 }
 
 void StGLTextInput::getWordRangeAt(size_t  theIndex,
@@ -151,7 +176,8 @@ void StGLTextInput::getWordRangeAt(size_t  theIndex,
                                    size_t& theRangeTo) {
     const StString& aText = getText();
     const size_t aLen = aText.getLength();
-    theRangeFrom = theRangeTo = stMin(theIndex, aLen);
+    theRangeFrom = 0;
+    theRangeTo   = aLen;
     if (theIndex >= aLen) {
         return;
     }
@@ -197,7 +223,7 @@ void StGLTextInput::selectAll() {
 }
 
 void StGLTextInput::eraseSelection() {
-    if (!hasSelection()) {
+    if (myIsReadOnly || !hasSelection()) {
         return;
     }
     const size_t aFrom = stMin(myCursorPos, mySelectAnchor);
@@ -211,10 +237,14 @@ void StGLTextInput::eraseSelection() {
 }
 
 void StGLTextInput::insertText(const StString& theText) {
-    // single-line input - filter out line breaks
+    if (myIsReadOnly) {
+        return;
+    }
+    // filter out line breaks in single-line mode
     StString aFiltered;
     for (StUtf8Iter anIter(theText.toCString()); *anIter != 0; ++anIter) {
-        if (*anIter == '\x0D' || *anIter == '\x0A') {
+        if (*anIter == '\x0D'
+        || (*anIter == '\x0A' && !myIsMultiline)) {
             continue;
         }
         const stUtf32_t aBuf[2] = {*anIter, stUtf32_t(0)};
@@ -241,6 +271,9 @@ void StGLTextInput::copySelection() {
 }
 
 void StGLTextInput::pasteClipboard() {
+    if (myIsReadOnly) {
+        return;
+    }
     StString aText;
     bool isConsumed = false;
     signals.onClipboardPaste(aText, isConsumed);
@@ -332,6 +365,50 @@ void StGLTextInput::stglUpdate(const StPointD_t& theCursorZo,
 bool StGLTextInput::doKeyDown(const StKeyEvent& theEvent) {
     const bool isCtrl  = (theEvent.Flags & ST_VF_CONTROL) != 0;
     const bool isShift = (theEvent.Flags & ST_VF_SHIFT) != 0;
+    if (myIsReadOnly) {
+        // allow selection, copying and cursor navigation only
+        switch (theEvent.VKey) {
+            case ST_VK_ESCAPE: {
+                getRoot()->setFocus(NULL);
+                return true;
+            }
+            case ST_VK_LEFT: {
+                if (myCursorPos > 0) {
+                    setCursorPos(hasSelection() && !isShift
+                                 ? stMin(myCursorPos, mySelectAnchor)
+                                 : myCursorPos - 1, isShift);
+                }
+                return true;
+            }
+            case ST_VK_RIGHT: {
+                if (myCursorPos < getText().getLength()) {
+                    setCursorPos(hasSelection() && !isShift
+                                 ? stMax(myCursorPos, mySelectAnchor)
+                                 : myCursorPos + 1, isShift);
+                }
+                return true;
+            }
+            case ST_VK_HOME: {
+                setCursorPos(0, isShift);
+                return true;
+            }
+            case ST_VK_END: {
+                setCursorPos(getText().getLength(), isShift);
+                return true;
+            }
+            default: break;
+        }
+        if (isCtrl) {
+            switch (theEvent.VKey) {
+                case ST_VK_A:      selectAll();     return true;
+                case ST_VK_C:      copySelection(); return true;
+                case ST_VK_INSERT: copySelection(); return true;
+                default: break;
+            }
+        }
+        return false;
+    }
+
     switch (theEvent.VKey) {
         case ST_VK_RETURN: {
             signals.onTextEntered(getText());
@@ -464,38 +541,89 @@ void StGLTextInput::stglDraw(unsigned int theView) {
         aBorderProgram.unuse(aCtx);
     }
 
-    // draw selection quad under the text
+    // draw selection quads under the text (one per covered line)
     if (hasSelection()) {
         const size_t aFrom = stMin(myCursorPos, mySelectAnchor);
         const size_t aTo   = stMax(myCursorPos, mySelectAnchor);
-        const GLfloat aX0 = cursorOffsetX(aFrom);
-        const GLfloat aX1 = cursorOffsetX(aTo);
-        GLfloat aTop = myTextBndBox.top();
-        GLfloat aBottom = myTextBndBox.bottom();
-        if (aTop - aBottom < 1.0f) {
-            aBottom = aTop - GLfloat(getRectPx().height()) * 0.5f;
-        }
-        const GLfloat aQuad[4 * 4] = {
-            aX1, aTop,    0.0f, 1.0f, // top-right
-            aX1, aBottom, 0.0f, 1.0f, // bottom-right
-            aX0, aTop,    0.0f, 1.0f, // top-left
-            aX0, aBottom, 0.0f, 1.0f  // bottom-left
-        };
-        mySelVertBuf.init(aCtx, 4, 4, aQuad);
+        const std::vector<StGLTile>& aRects = myFormatter.getRects();
+        const std::vector<size_t>& aRectCharIds = myFormatter.getRectCharIds();
+        const std::vector<StGLTextFormatter::StGLTextLine>& aLines = myFormatter.getLines();
+        if (!aRects.empty()
+        && aRectCharIds.size() == aRects.size()
+        && !aLines.empty()) {
+            std::vector<GLfloat> aQuadVerts;
+            aQuadVerts.reserve(6 * 4 * aLines.size());
+            const size_t aTextLen = getText().getLength();
+            for (size_t aLineIter = 0; aLineIter < aLines.size(); ++aLineIter) {
+                const StGLTextFormatter::StGLTextLine& aLine = aLines[aLineIter];
+                const size_t aLineCharFrom = aRectCharIds[aLine.RectFrom];
+                // characters without glyphs (spaces, line break) visually trail the line
+                const size_t aLineCharTo = (aLineIter + 1 < aLines.size())
+                                         ? aRectCharIds[aLines[aLineIter + 1].RectFrom]
+                                         : aTextLen;
+                if (aFrom >= aLineCharTo
+                || aTo <= aLineCharFrom) {
+                    continue; // the line is not covered by the selection
+                }
 
-        StGLTextBorderProgram& aBorderProgram = myRoot->getTextBorderProgram();
-        aBorderProgram.use(aCtx);
-        aBorderProgram.setDisplacement(aCtx,
-                                       StGLVec3(GLfloat(aTextRectGl.left()) + getRoot()->getScreenDispX() + myTextDX,
-                                                GLfloat(aTextRectGl.top()), 0.0f),
-                                       aSizeOut);
-        StGLVec4 aSelColor = mySelectionColor;
-        aSelColor.a() *= myOpacity;
-        aBorderProgram.setColor(aCtx, aSelColor);
-        mySelVertBuf.bindVertexAttrib(aCtx, aBorderProgram.getVVertexLoc());
-        aCtx.core20fwd->glDrawArrays(GL_TRIANGLE_STRIP, 0, GLsizei(mySelVertBuf.getElemsCount()));
-        mySelVertBuf.unBindVertexAttrib(aCtx, aBorderProgram.getVVertexLoc());
-        aBorderProgram.unuse(aCtx);
+                GLfloat aX0 = 0.0f;
+                if (aFrom <= aLineCharFrom) {
+                    aX0 = aRects[aLine.RectFrom].px.left();
+                } else {
+                    size_t aRectId = aLine.RectFrom;
+                    while (aRectId <= aLine.RectTo && aRectCharIds[aRectId] < aFrom) {
+                        ++aRectId;
+                    }
+                    aX0 = (aRectId <= aLine.RectTo)
+                        ? aRects[aRectId].px.left()
+                        : aRects[aLine.RectTo].px.right();
+                }
+                GLfloat aX1 = 0.0f;
+                if (aTo >= aLineCharTo) {
+                    aX1 = aRects[aLine.RectTo].px.right();
+                } else {
+                    size_t aRectId = aLine.RectTo;
+                    while (aRectId > aLine.RectFrom && aRectCharIds[aRectId] >= aTo) {
+                        --aRectId;
+                    }
+                    aX1 = aRects[aRectId].px.right();
+                }
+                GLfloat aTop    = aRects[aLine.RectFrom].px.top();
+                GLfloat aBottom = aRects[aLine.RectFrom].px.bottom();
+                for (size_t aRectId = aLine.RectFrom + 1; aRectId <= aLine.RectTo; ++aRectId) {
+                    aTop    = stMax(aTop,    aRects[aRectId].px.top());
+                    aBottom = stMin(aBottom, aRects[aRectId].px.bottom());
+                }
+
+                const GLfloat aQuad[6 * 4] = {
+                    aX1, aTop,    0.0f, 1.0f, // top-right
+                    aX1, aBottom, 0.0f, 1.0f, // bottom-right
+                    aX0, aTop,    0.0f, 1.0f, // top-left
+                    aX0, aTop,    0.0f, 1.0f, // top-left
+                    aX1, aBottom, 0.0f, 1.0f, // bottom-right
+                    aX0, aBottom, 0.0f, 1.0f  // bottom-left
+                };
+                aQuadVerts.insert(aQuadVerts.end(), aQuad, aQuad + 6 * 4);
+            }
+
+            if (!aQuadVerts.empty()) {
+                mySelVertBuf.init(aCtx, 4, GLsizeiptr(aQuadVerts.size() / 4), aQuadVerts.data());
+
+                StGLTextBorderProgram& aBorderProgram = myRoot->getTextBorderProgram();
+                aBorderProgram.use(aCtx);
+                aBorderProgram.setDisplacement(aCtx,
+                                               StGLVec3(GLfloat(aTextRectGl.left()) + getRoot()->getScreenDispX() + myTextDX,
+                                                        GLfloat(aTextRectGl.top()), 0.0f),
+                                               aSizeOut);
+                StGLVec4 aSelColor = mySelectionColor;
+                aSelColor.a() *= myOpacity;
+                aBorderProgram.setColor(aCtx, aSelColor);
+                mySelVertBuf.bindVertexAttrib(aCtx, aBorderProgram.getVVertexLoc());
+                aCtx.core20fwd->glDrawArrays(GL_TRIANGLES, 0, GLsizei(aQuadVerts.size() / 4));
+                mySelVertBuf.unBindVertexAttrib(aCtx, aBorderProgram.getVVertexLoc());
+                aBorderProgram.unuse(aCtx);
+            }
+        }
     }
 
     // draw text
@@ -512,32 +640,36 @@ void StGLTextInput::stglDraw(unsigned int theView) {
 
     // draw cursor line when widget has input focus
     if (myHasFocus) {
-        const GLfloat aCurX = cursorOffsetX(myCursorPos);
-        const GLfloat aCurW = GLfloat(myRoot->scale(2));
-        GLfloat aTop = myTextBndBox.top();
+        GLfloat aCurX   = 0.0f;
+        GLfloat aTop    = myTextBndBox.top();
         GLfloat aBottom = myTextBndBox.bottom();
+        charPosition(myCursorPos, aCurX, aTop, aBottom);
         if (aTop - aBottom < 1.0f) {
+            aTop    = myTextBndBox.top();
             aBottom = aTop - GLfloat(getRectPx().height()) * 0.5f;
         }
-        const GLfloat aQuad[4 * 4] = {
-            aCurX + aCurW, aTop,    0.0f, 1.0f, // top-right
-            aCurX + aCurW, aBottom, 0.0f, 1.0f, // bottom-right
-            aCurX,         aTop,    0.0f, 1.0f, // top-left
-            aCurX,         aBottom, 0.0f, 1.0f  // bottom-left
-        };
-        myCursorVertBuf.init(aCtx, 4, 4, aQuad);
+        if (aTop - aBottom >= 1.0f) {
+            const GLfloat aCurW = GLfloat(myRoot->scale(2));
+            const GLfloat aQuad[4 * 4] = {
+                aCurX + aCurW, aTop,    0.0f, 1.0f, // top-right
+                aCurX + aCurW, aBottom, 0.0f, 1.0f, // bottom-right
+                aCurX,         aTop,    0.0f, 1.0f, // top-left
+                aCurX,         aBottom, 0.0f, 1.0f  // bottom-left
+            };
+            myCursorVertBuf.init(aCtx, 4, 4, aQuad);
 
-        StGLTextBorderProgram& aBorderProgram = myRoot->getTextBorderProgram();
-        aBorderProgram.use(aCtx);
-        aBorderProgram.setDisplacement(aCtx,
-                                       StGLVec3(GLfloat(aTextRectGl.left()) + getRoot()->getScreenDispX() + myTextDX,
-                                                GLfloat(aTextRectGl.top()), 0.0f),
-                                       aSizeOut);
-        aBorderProgram.setColor(aCtx, aTextColor);
-        myCursorVertBuf.bindVertexAttrib(aCtx, aBorderProgram.getVVertexLoc());
-        aCtx.core20fwd->glDrawArrays(GL_TRIANGLE_STRIP, 0, GLsizei(myCursorVertBuf.getElemsCount()));
-        myCursorVertBuf.unBindVertexAttrib(aCtx, aBorderProgram.getVVertexLoc());
-        aBorderProgram.unuse(aCtx);
+            StGLTextBorderProgram& aBorderProgram = myRoot->getTextBorderProgram();
+            aBorderProgram.use(aCtx);
+            aBorderProgram.setDisplacement(aCtx,
+                                           StGLVec3(GLfloat(aTextRectGl.left()) + getRoot()->getScreenDispX() + myTextDX,
+                                                    GLfloat(aTextRectGl.top()), 0.0f),
+                                           aSizeOut);
+            aBorderProgram.setColor(aCtx, aTextColor);
+            myCursorVertBuf.bindVertexAttrib(aCtx, aBorderProgram.getVVertexLoc());
+            aCtx.core20fwd->glDrawArrays(GL_TRIANGLE_STRIP, 0, GLsizei(myCursorVertBuf.getElemsCount()));
+            myCursorVertBuf.unBindVertexAttrib(aCtx, aBorderProgram.getVVertexLoc());
+            aBorderProgram.unuse(aCtx);
+        }
     }
 
     aCtx.core20fwd->glDisable(GL_BLEND);

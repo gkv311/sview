@@ -36,6 +36,12 @@ class StGLTextInput : public StGLTextArea {
     /** Return current cursor position as character index. */
     ST_LOCAL size_t getCursorPos() const { return myCursorPos; }
 
+    /** Setup read-only mode - text can be selected and copied, but not edited. */
+    ST_LOCAL void setReadOnly(const bool theIsReadOnly) { myIsReadOnly = theIsReadOnly; }
+
+    /** Setup multi-line mode - text wrapping is preserved and line breaks are allowed. */
+    ST_LOCAL void setMultiline(const bool theIsMultiline) { myIsMultiline = theIsMultiline; }
+
         public:
 
     ST_CPPEXPORT virtual bool tryClick(const StClickEvent& theEvent,
@@ -104,16 +110,21 @@ class StGLTextInput : public StGLTextArea {
                                  size_t& theRangeTo);
 
     /**
-     * Compute X offset (in pixels) of specified character index
-     * basing on the font advances.
+     * Compute position (X offset and line vertical bounds in text-local coordinates)
+     * of specified character index basing on the formatted glyph rectangles.
      */
-    ST_LOCAL GLfloat cursorOffsetX(size_t theCharIndex);
+    ST_LOCAL void charPosition(size_t theCharIndex,
+                               float& theX,
+                               float& theTop,
+                               float& theBottom);
 
         private:
 
     size_t myCursorPos    = 0;    //!< cursor position as character index
     size_t mySelectAnchor = 0;    //!< selection anchor as character index
     bool   myIsSelecting  = false; //!< mouse selection drag in progress
+    bool   myIsReadOnly   = false; //!< read-only mode - selection and copy without editing
+    bool   myIsMultiline  = false; //!< multi-line mode - wrapped text with line breaks
 
     double     myLastClickTime  = 0.0; //!< time of the previous click for multi-click detection
     StPointD_t myLastClickPoint;       //!< position of the previous click

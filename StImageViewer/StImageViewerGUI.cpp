@@ -594,6 +594,8 @@ void StImageViewerGUI::doAboutProgram(const size_t ) {
     StGLMessageBox* aDialog = new StGLMessageBox(this, tr(MENU_HELP_ABOUT), "", scale(512), scale(300));
     StGLTable* aTable = new StGLTable(aDialog->getContent(), 0, 0, StGLCorner(ST_VCORNER_TOP, ST_HCORNER_CENTER));
     aTable->setupTable((int )anInfo.size() + 1, 2);
+    aTable->signals.onClipboardCopy  = stSlot(this, &StImageViewerGUI::doClipboardCopy);
+    aTable->signals.onClipboardPaste = stSlot(this, &StImageViewerGUI::doClipboardPaste);
 
     const int aTextMaxWidth = aDialog->getContent()->getRectPx().width() - 2 * (aTable->getItemMargins().left + aTable->getItemMargins().right);
     StGLTableItem& anAboutItem = aTable->changeElement(0, 0); anAboutItem.setColSpan(2);
@@ -653,6 +655,8 @@ void StImageViewerGUI::doAboutImage(const size_t ) {
 
     StGLTable* aTable = new StGLTable(aDialog->getContent(), 0, 0, StGLCorner(ST_VCORNER_TOP, ST_HCORNER_CENTER));
     aTable->setupTable(aNbRowsMax, 2);
+    aTable->signals.onClipboardCopy  = stSlot(this, &StImageViewerGUI::doClipboardCopy);
+    aTable->signals.onClipboardPaste = stSlot(this, &StImageViewerGUI::doClipboardPaste);
     aTable->fillFromMap(anExtraInfo->Info, StGLVec3(1.0f, 1.0f, 1.0f), aWidthMax, aWidthMax / 2);
 
     // add stereoscopic format info
@@ -1439,7 +1443,12 @@ static bool doGestureChildren(StWindow* theWindow,
             aChildActive = anItem->getItem();
         }
 
-        if (StGLTextArea* aTextItem = dynamic_cast<StGLTextArea*>(aChildActive)) {
+        if (StGLTextInput* anInput = dynamic_cast<StGLTextInput*>(aChildActive)) {
+            ST_DEBUG_LOG("Copied text to clipboard: '" + anInput->getText() + "'");
+            theWindow->toClipboard(anInput->getText());
+            //anInput->setBackColor(aHiColor);
+            return true;
+        } else if (StGLTextArea* aTextItem = dynamic_cast<StGLTextArea*>(aChildActive)) {
             ST_DEBUG_LOG("Copied text to clipboard: '" + aTextItem->getText() + "'");
             theWindow->toClipboard(aTextItem->getText());
             aTextItem->setBorder(!aTextItem->hasBorder());

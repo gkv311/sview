@@ -980,6 +980,8 @@ void StMoviePlayerGUI::doAboutProgram(const size_t ) {
     StGLMessageBox* aDialog = new StGLMessageBox(this, tr(MENU_HELP_ABOUT), "", scale(512), scale(300));
     StGLTable* aTable = new StGLTable(aDialog->getContent(), 0, 0, StGLCorner(ST_VCORNER_TOP, ST_HCORNER_CENTER));
     aTable->setupTable((int )anInfo.size() + 1, 2);
+    aTable->signals.onClipboardCopy  = stSlot(this, &StMoviePlayerGUI::doClipboardCopy);
+    aTable->signals.onClipboardPaste = stSlot(this, &StMoviePlayerGUI::doClipboardPaste);
 
     const int aTextMaxWidth = aDialog->getContent()->getRectPx().width() - 2 * (aTable->getItemMargins().left + aTable->getItemMargins().right);
     StGLTableItem& anAboutItem = aTable->changeElement(0, 0); anAboutItem.setColSpan(2);
@@ -1065,6 +1067,8 @@ void StMoviePlayerGUI::doAboutFile(const size_t ) {
     const StGLVec3 aWhite(1.0f, 1.0f, 1.0f);
     const int    aWidthMax  = aDialog->getContent()->getRectPx().width();
     StGLTable*   aTable     = new StGLTable(aDialog->getContent(), 0, 0, StGLCorner(ST_VCORNER_TOP, ST_HCORNER_CENTER));
+    aTable->signals.onClipboardCopy  = stSlot(this, &StMoviePlayerGUI::doClipboardCopy);
+    aTable->signals.onClipboardPaste = stSlot(this, &StMoviePlayerGUI::doClipboardPaste);
     int          aRowLast   = (int )anExtraInfo->Info.size();
     const int    aNbRowsMax = aRowLast + (int )anExtraInfo->Codecs.size() + 3;
     aTable->setupTable((int )aNbRowsMax, 2);
@@ -1984,7 +1988,12 @@ static bool doGestureChildren(StWindow* theWindow,
             aChildActive = anItem->getItem();
         }
 
-        if (StGLTextArea* aTextItem = dynamic_cast<StGLTextArea*>(aChildActive)) {
+        if (StGLTextInput* anInput = dynamic_cast<StGLTextInput*>(aChildActive)) {
+            ST_DEBUG_LOG("Copied text to clipboard: '" + anInput->getText() + "'");
+            theWindow->toClipboard(anInput->getText());
+            //anInput->setBackColor(aHiColor);
+            return true;
+        } else if (StGLTextArea* aTextItem = dynamic_cast<StGLTextArea*>(aChildActive)) {
             ST_DEBUG_LOG("Copied text to clipboard: '" + aTextItem->getText() + "'");
             theWindow->toClipboard(aTextItem->getText());
             aTextItem->setBorder(!aTextItem->hasBorder());
