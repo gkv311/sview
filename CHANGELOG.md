@@ -4,7 +4,7 @@ This document describes changes between tagged sView versions.
 
 Not all changes are documented here - please check git log for complete list.
 
-sView yy.MM (in development)
+sView 27.01 (2027-01-01)
 -----------------------------------------------------------------------------------------------------------------------
 
 - Linux - fixed language autodetection.

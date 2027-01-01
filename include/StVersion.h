@@ -21,7 +21,7 @@
         #define SVIEW_SDK_VER_STATUS ST_RELEASE
     #endif
     #ifndef SVIEW_SDK_VERSION_AUTO
-        #define SVIEW_SDK_VERSION_AUTO
+        //#define SVIEW_SDK_VERSION_AUTO
     #endif
 #endif
 
@@ -57,7 +57,7 @@
 // just empty version here
 // should be redefined in stconfig.conf
 #ifndef SVIEW_SDK_VERSION
-    #define SVIEW_SDK_VERSION 10, 1, 0, 0
+    #define SVIEW_SDK_VERSION 27, 1, ST_RELEASE, 1
 #endif
 
 #ifndef SVIEW_SDK_VER_STRING
@@ -234,9 +234,9 @@ class ST_LOCAL StVersionInfo {
      * Return string representation of the version.
      */
     StString toString() const {
-        const int aYear  =  __YEAR__;
-        const int aMonth = (__MONTH__) + 1;
-        const int aDay   =  __DAY__;
+        const int aYear  = 2027;
+        const int aMonth = 1;
+        const int aDay   = 1;
 
         StString aState;
         switch(myVer.rStatus) {
