@@ -20,7 +20,7 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "StMonitorsDump\000"
       VALUE "FileVersion", SVIEW_SDK_VER_STRING "\000"
-      VALUE "LegalCopyright", "\251 2009-2026 Kirill Gavrilov Tartynskih and sView developers\000"
+      VALUE "LegalCopyright", "\251 2009-2027 Kirill Gavrilov Tartynskih and sView developers\000"
       VALUE "ProductName", "StMonitorsDump\000"
       VALUE "ProductVersion", SVIEW_SDK_VER_STRING "\000"
       VALUE "OfficialSite", "www.sview.ru\000"
