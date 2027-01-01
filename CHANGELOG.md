@@ -18,7 +18,13 @@ sView yy.MM (in development)
   The change helps to bring smooth playback of some heavy videos.
 - Image Viewer - Left/Right swap flag is now reset after saving JPS metadata.
 - Playlist widget now automatically scrolls to active item to make it visible.
+- Added 'natural' sorting option to playlist (disabled by default), so that file list
+  'img1.png', 'img10.png', 'img9.png' will be sorted as
+  'img1.png', 'img9.png', 'img10.png'.
 - Fixed misbehavior of double-click in some scenarios.
+- macOS - fixed oversaturated colors on Display P3 displays.
+  sView now explicitly requests Display P3 colorspace for NSWindow and performs color transformation.
+  Added simplified Display P3 ICC profile autodetection for JPEG and PNG files.
 - Android, Mediacodec is now could be used for decoding AV1 and yuv420p10 videos with GPU decoding option
   (yuv420p10 will be implicitly compressed into yuv420p in this case).
 
