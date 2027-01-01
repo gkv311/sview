@@ -1,7 +1,7 @@
 /**
  * This source is a part of sView program.
  *
- * Copyright © Kirill Gavrilov, 2016
+ * Copyright © Kirill Gavrilov, 2016-2026
  */
 
 #ifndef __StAssetPresentation_h_
@@ -35,16 +35,16 @@ class StAssetPresentation : public AIS_InteractiveObject {
         SetDisplayMode(0);
     }
 
-    virtual bool AcceptDisplayMode(const int theMode) const Standard_OVERRIDE { return theMode == 0; }
+    virtual bool AcceptDisplayMode(const int theMode) const override { return theMode == 0; }
 
     //! Redefined method to compute presentation.
-    ST_LOCAL virtual void Compute(const Handle(PrsMgr_PresentationManager3d)& thePrsMgr,
+    ST_LOCAL virtual void Compute(const Handle(PrsMgr_PresentationManager)& thePrsMgr,
                                   const Handle(Prs3d_Presentation)& thePrs,
-                                  const int theMode) Standard_OVERRIDE;
+                                  const int theMode) override;
 
     //! Compute selection.
     ST_LOCAL virtual void ComputeSelection(const Handle(SelectMgr_Selection)& theSelection,
-                                           const int theMode) Standard_OVERRIDE;
+                                           const int theMode) override;
 
     void AddMeshNode(const Handle(StDocMeshNode)& theNode,
                      const gp_Trsf& theTrsf) { myDocNodes.Append(StDocLocatedMeshNode(theNode, theTrsf)); }

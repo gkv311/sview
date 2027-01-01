@@ -47,28 +47,6 @@ enum GltfRootElement {
     GltfRootElement_NB            //!< overall number of elements
 };
 
-/**
- * Root elements within glTF JSON document - names array.
- */
-static const char* GltfRootElementNames[GltfRootElement_NB] = {
-    "asset",
-    "scenes",
-    "scene",
-    "nodes",
-    "meshes",
-    "accessors",
-    "bufferViews",
-    "buffers",
-    "animations",
-    "materials",
-    "programs",
-    "shaders",
-    "skins",
-    "techniques",
-    "textures",
-    "images",
-};
-
 enum GltfPrimitiveMode {
     GltfPrimitiveMode_UNKNOWN       = -1, //!< unknown or invalid type
     GltfPrimitiveMode_Points        =  0, //!< GL_POINTS

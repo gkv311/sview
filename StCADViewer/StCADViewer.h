@@ -1,7 +1,7 @@
 /**
  * This source is a part of sView program.
  *
- * Copyright © Kirill Gavrilov, 2011-2016
+ * Copyright © Kirill Gavrilov, 2011-2026
  */
 
 #ifndef __StCADViewer_h_
@@ -54,9 +54,9 @@ class StCADViewer : public StApplication {
     /**
      * Constructor.
      */
-    ST_CPPEXPORT StCADViewer(const StHandle<StResourceManager>& theResMgr,
-                             const StNativeWin_t                theParentWin,
-                             const StHandle<StOpenInfo>&        theOpenInfo);
+    ST_CPPEXPORT StCADViewer(const std::shared_ptr<StResourceManager>& theResMgr,
+                             const StNativeWin_t theParentWin,
+                             const std::shared_ptr<StOpenInfo>& theOpenInfo);
 
     /**
      * Destructor.
@@ -227,17 +227,18 @@ class StCADViewer : public StApplication {
 
         private:
 
-    StHandle<StGLContext>    myContext;
-    StHandle<StSettings>     mySettings;      //!< current plugin local settings
-    StHandle<StPlayList>     myPlayList;      //!< play list
-    StHandle<StCADViewerGUI> myGUI;           //!< GUI elements
-    StHandle<StCADLoader>    myCADLoader;     //!< dedicated threaded class for load/save operations
-    StGLProjCamera           myProjection;    //!< projection setup
-    StPointD_t               myPrevMouse;     //!< previous mouse click
-    bool                     myIsLeftHold;
-    bool                     myIsRightHold;
-    bool                     myIsMiddleHold;
-    bool                     myIsCtrlPressed;
+    std::shared_ptr<StGLContext>    myContext;
+    std::shared_ptr<StSettings>     mySettings;  //!< current plugin local settings
+    std::shared_ptr<StPlayList>     myPlayList;  //!< play list
+    std::shared_ptr<StCADViewerGUI> myGUI;       //!< GUI elements
+    std::shared_ptr<StCADLoader>    myCADLoader; //!< dedicated threaded class for load/save operations
+
+    StGLProjCamera myProjection;    //!< projection setup
+    StPointD_t     myPrevMouse;     //!< previous mouse click
+    bool           myIsLeftHold = false;
+    bool           myIsRightHold = false;
+    bool           myIsMiddleHold = false;
+    bool           myIsCtrlPressed = false;
 
     Handle(V3d_Viewer)             myViewer;     //!< main viewer
     Handle(V3d_View)               myView;       //!< main view

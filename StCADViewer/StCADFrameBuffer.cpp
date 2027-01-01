@@ -7,6 +7,8 @@
 #include "StCADFrameBuffer.h"
 
 #include <OpenGl_ArbFBO.hxx>
+#include <OpenGl_GlCore11Fwd.hxx>
+#include <OpenGl_Context.hxx>
 
 StCADFrameBuffer::StCADFrameBuffer()
 : myVPortX(0),
@@ -18,13 +20,13 @@ StCADFrameBuffer::~StCADFrameBuffer() {}
 void StCADFrameBuffer::BindBuffer(const Handle(OpenGl_Context)& theGlCtx) {
     GLuint anFboId = myIsFakeFboId ? NO_FRAMEBUFFER : myGlFBufferId;
     theGlCtx->arbFBO->glBindFramebuffer(GL_FRAMEBUFFER, anFboId);
-    glViewport(myVPortX, myVPortY, myVPSizeX, myVPSizeY);
+    theGlCtx->core11fwd->glViewport(myVPortX, myVPortY, myVPSizeX, myVPSizeY);
 }
 
 void StCADFrameBuffer::BindDrawBuffer(const Handle(OpenGl_Context)& theGlCtx) {
     GLuint anFboId = myIsFakeFboId ? NO_FRAMEBUFFER : myGlFBufferId;
     theGlCtx->arbFBO->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, anFboId);
-    glViewport(myVPortX, myVPortY, myVPSizeX, myVPSizeY);
+    theGlCtx->core11fwd->glViewport(myVPortX, myVPortY, myVPSizeX, myVPSizeY);
 }
 
 void StCADFrameBuffer::BindReadBuffer(const Handle(OpenGl_Context)& theGlCtx) {

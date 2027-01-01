@@ -531,7 +531,7 @@ class StStringUnicode : public StConstStringUnicode<Type> {
     bool operator>=(const StStringUnicode& theCompare) const;
     bool operator<=(const StStringUnicode& theCompare) const;
 
-        private: //! @name low-level methods
+        public:
 
     /**
      * Compute advance for specified string.
@@ -545,6 +545,8 @@ class StStringUnicode : public StConstStringUnicode<Type> {
                               const size_t    theLengthMax,
                               size_t&         theSizeBytes,
                               size_t&         theLength);
+
+        private: //! @name low-level methods
 
     /**
      * Allocate NULL-terminated string buffer.

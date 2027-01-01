@@ -432,10 +432,22 @@ void* StWindow::getNativeOglDC() const {
 
 void* StWindow::getNativeOglRC() const {
 #ifdef _WIN32
-    if(myWin->myMaster.hRC.isNull()) {
-        return NULL;
+    return !myWin->myMaster.hRC.isNull() ? (void* )myWin->myMaster.hRC->getRenderContext() : nullptr;
+#elif defined(__APPLE__)
+    return nullptr;
+#elif defined(__ANDROID__)
+    return nullptr;
+#elif defined(__linux__) && defined(ST_HAVE_WAYLAND)
+#if defined(ST_WINDOW_BOTH)
+    if (!myWin->myMaster.stWlDisplay.isNull()) {
+        return nullptr;
     }
-    return (void* )myWin->myMaster.hRC->getRenderContext();
+    return !myWin->myMaster.hRC.isNull() ? (void* )myWin->myMaster.hRC->getRenderContext() : nullptr;
+#else
+    return nullptr;
+#endif
+#elif defined(__linux__)
+    return !myWin->myMaster.hRC.isNull() ? (void* )myWin->myMaster.hRC->getRenderContext() : nullptr;
 #else
     return NULL;
 #endif

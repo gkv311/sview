@@ -1,7 +1,7 @@
 /**
  * This source is a part of sView program.
  *
- * Copyright © Kirill Gavrilov, 2011-2017
+ * Copyright © Kirill Gavrilov, 2011-2026
  */
 
 #include "StCADViewerGUI.h"
@@ -183,22 +183,22 @@ StGLMenu* StCADViewerGUI::createHelpMenu() {
  */
 StGLMenu* StCADViewerGUI::createLanguageMenu() {
     StGLMenu* aMenu = new StGLMenu(this, 0, 0, StGLMenu::MENU_VERTICAL);
-    for(size_t aLangId = 0; aLangId < myLangMap->getLanguagesList().size(); ++aLangId) {
+    for (size_t aLangId = 0; aLangId < myLangMap->getLanguagesList().size(); ++aLangId) {
         aMenu->addItem(myLangMap->getLanguagesList()[aLangId], myLangMap->params.language, int32_t(aLangId));
     }
     return aMenu;
 }
 
 void StCADViewerGUI::doMobileSettings(const size_t ) {
-    const StHandle<StWindow>& aRend = myPlugin->getMainWindow();
+    const std::shared_ptr<StWindow>& aRend = myPlugin->getMainWindow();
     StParamsList aParams;
-    aParams.add(myPlugin->StApplication::params.ActiveDevice);
+    aParams.push_back(myPlugin->StApplication::params.ActiveDevice);
     aRend->getOptions(aParams);
-    aParams.add(myPlugin->params.ToShowFps);
-    aParams.add(myLangMap->params.language);
-    //aParams.add(myPlugin->params.IsMobileUI);
-    aParams.add(myPlugin->params.ToShowTrihedron);
-    aParams.add(myPlugin->params.ProjectMode);
+    aParams.push_back(myPlugin->params.ToShowFps);
+    aParams.push_back(myLangMap->params.language);
+    //aParams.push_back(myPlugin->params.IsMobileUI);
+    aParams.push_back(myPlugin->params.ToShowTrihedron);
+    aParams.push_back(myPlugin->params.ProjectMode);
 
     StInfoDialog* aDialog = new StInfoDialog(myPlugin, this, tr(MENU_HELP_SETTINGS), scale(512), scale(300));
 
@@ -230,9 +230,9 @@ void StCADViewerGUI::doOpenFile(const size_t ) {
     aDialog->addHotItem(getResourceManager()->getFolder(StResourceManager::FolderId_Photos));
     aDialog->signals.onFileSelected = stSlot(myPlugin, &StCADViewer::doOpen1FileFromGui);
 
-    if(myPlugin->params.LastFolder.isEmpty()) {
-        StHandle<StFileNode> aCurrFile = myPlugin->myPlayList->getCurrentFile();
-        if(!aCurrFile.isNull()) {
+    if (myPlugin->params.LastFolder.isEmpty()) {
+        std::shared_ptr<StFileNode> aCurrFile = myPlugin->myPlayList->getCurrentFile();
+        if (aCurrFile.get() != nullptr) {
             myPlugin->params.LastFolder = aCurrFile->isEmpty() ? aCurrFile->getFolderPath() : aCurrFile->getValue(0)->getFolderPath();
         }
     }
@@ -261,22 +261,10 @@ void StCADViewerGUI::doShowMobileExMenu(const size_t ) {
 
 StCADViewerGUI::StCADViewerGUI(StCADViewer*    thePlugin,
                                StTranslations* theLangMap,
-                               const StHandle<StPlayList>& thePlayList)
+                               const std::shared_ptr<StPlayList>& thePlayList)
 : StGLRootWidget(thePlugin->myResMgr),
   myPlugin(thePlugin),
-  myLangMap(theLangMap),
-  myMouseDescr(NULL),
-  myMsgStack(NULL),
-  myPlayList(NULL),
-  myMenu0Root(NULL),
-  myPanelUpper(NULL),
-  myPanelBottom(NULL),
-  myStereoIODBar(NULL),
-  myStereoIODLab(NULL),
-  myZFocusBar(NULL),
-  myZFocusLab(NULL),
-  myFpsWidget(NULL),
-  myIsGUIVisible(true) {
+  myLangMap(theLangMap) {
     //const GLfloat aScale = myPlugin->params.ScaleHiDPI2X->getValue() ? 2.0f : myPlugin->params.ScaleHiDPI ->getValue();
     //setScale(aScale, (StGLRootWidget::ScaleAdjust )myPlugin->params.ScaleAdjust->getValue());
     //setMobile(myPlugin->params.IsMobileUI->getValue());
@@ -357,20 +345,20 @@ void StCADViewerGUI::setVisibility(const StPointD_t& , bool ) {
     //const float anOpacity = (float )myVisLerp.perform(toShowAll, toForceHide);
     const float anOpacity = myIsGUIVisible ? 1.0f : 0.0f;
 
-    if(myMenu0Root != NULL) {
+    if (myMenu0Root != nullptr) {
         myMenu0Root->setOpacity(anOpacity, false);
     }
-    if(myPanelUpper != NULL) {
+    if (myPanelUpper != nullptr) {
         myPanelUpper->setOpacity(anOpacity, true);
     }
-    if(myPanelBottom != NULL) {
+    if (myPanelBottom != nullptr) {
         myPanelBottom->setOpacity(anOpacity, true);
     }
-    if(myPlayList != NULL) {
+    if (myPlayList != nullptr) {
         myPlayList->setOpacity(toShowPlayList ? anOpacity : 0.0f, true);
     }
 
-    if(myMouseDescr != NULL) {
+    if (myMouseDescr != nullptr) {
         myMouseDescr->setOpacity(0.0f, true);
     }
 }
@@ -378,17 +366,17 @@ void StCADViewerGUI::setVisibility(const StPointD_t& , bool ) {
 void StCADViewerGUI::stglUpdate(const StPointD_t& theCursorZo,
                                 bool theIsPreciseInput) {
     StGLRootWidget::stglUpdate(theCursorZo, theIsPreciseInput);
-    if(myMouseDescr != NULL) {
+    if (myMouseDescr != nullptr) {
         myMouseDescr->setPoint(theCursorZo);
     }
-    if(myZFocusBar != NULL) {
+    if (myZFocusBar != nullptr) {
         char aBuff[128];
         stsprintf(aBuff, 128, "ZFocus: %3.0f%%", 100.0f * myPlugin->params.ZFocus->getNormalizedValue());
         myZFocusBar->setProgress(myPlugin->params.ZFocus->getNormalizedValue());
         myZFocusLab->setText(aBuff);
         myZFocusBar->setOpacity(myPlugin->params.ProjectMode->getValue() == ST_PROJ_STEREO ? 1.0f : 0.0f, false);
     }
-    if(myStereoIODBar != NULL) {
+    if (myStereoIODBar != nullptr) {
         char aBuff[128];
         stsprintf(aBuff, 128, "IOD: %3.0f%%", 100.0f * myPlugin->params.StereoIOD->getNormalizedValue());
         myStereoIODBar->setProgress(myPlugin->params.StereoIOD->getNormalizedValue());
@@ -402,10 +390,10 @@ void StCADViewerGUI::stglResize(const StGLBoxPx&  theViewPort,
                                 float theAspect) {
     const int aNewSizeX  = theViewPort.width();
     const int aWorkRight = stMax(aNewSizeX - theMargins.right, 2);
-    if(myPanelUpper != NULL) {
+    if (myPanelUpper != nullptr) {
         myPanelUpper->changeRectPx().right() = aWorkRight;
     }
-    if(myPanelBottom != NULL) {
+    if (myPanelBottom != nullptr) {
         myPanelBottom->changeRectPx().right() = aWorkRight;
     }
     StGLRootWidget::stglResize(theViewPort, theMargins, theAspect);
@@ -413,8 +401,8 @@ void StCADViewerGUI::stglResize(const StGLBoxPx&  theViewPort,
 
 void StCADViewerGUI::stglDraw(unsigned int theView) {
     setLensDist(myPlugin->getMainWindow()->getLensDist());
-    if((theView == ST_DRAW_LEFT || theView == ST_DRAW_MONO)
-    && myFpsWidget != NULL) {
+    if ((theView == ST_DRAW_LEFT || theView == ST_DRAW_MONO)
+     && myFpsWidget != nullptr) {
         myFpsWidget->update(myPlugin->getMainWindow()->isStereoOutput(),
                             myPlugin->getMainWindow()->getTargetFps(),
                             myPlugin->getMainWindow()->getStatistics());
@@ -464,9 +452,9 @@ void StCADViewerGUI::doAction(const size_t theActionId,
 }
 
 void StCADViewerGUI::doShowFPS(const bool ) {
-    if(myFpsWidget != NULL) {
+    if (myFpsWidget != nullptr) {
         delete myFpsWidget;
-        myFpsWidget = NULL;
+        myFpsWidget = nullptr;
         return;
     }
 
@@ -476,30 +464,30 @@ void StCADViewerGUI::doShowFPS(const bool ) {
 
 void StCADViewerGUI::doZFocusSet(const int    theMouseBtn,
                                  const double theValue) {
-    if(theMouseBtn == ST_MOUSE_LEFT) {
+    if (theMouseBtn == ST_MOUSE_LEFT) {
         myPlugin->params.ZFocus->setNormalizedValue((float )theValue);
     }
 }
 
 void StCADViewerGUI::doZFocusScroll(const double theDelta) {
-    if(theDelta > 0.001) {
+    if (theDelta > 0.001) {
         myPlugin->params.ZFocus->increment();
-    } else if(theDelta < -0.001) {
+    } else if (theDelta < -0.001) {
         myPlugin->params.ZFocus->decrement();
     }
 }
 
 void StCADViewerGUI::doStereoIODSet(const int    theMouseBtn,
                                     const double theValue) {
-    if(theMouseBtn == ST_MOUSE_LEFT) {
+    if (theMouseBtn == ST_MOUSE_LEFT) {
         myPlugin->params.StereoIOD->setNormalizedValue((float )theValue);
     }
 }
 
 void StCADViewerGUI::doStereoIODScroll(const double theDelta) {
-    if(theDelta > 0.001) {
+    if (theDelta > 0.001) {
         myPlugin->params.StereoIOD->increment();
-    } else if(theDelta < -0.001) {
+    } else if (theDelta < -0.001) {
         myPlugin->params.StereoIOD->decrement();
     }
 }

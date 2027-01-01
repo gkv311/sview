@@ -66,7 +66,7 @@ class StPrimArray : public Standard_Transient {
         }
 
         // normalize
-        for(int aNodeIter = 0; aNodeIter < aNbNodes; ++aNodeIter) {
+        for(size_t aNodeIter = 0; aNodeIter < aNbNodes; ++aNodeIter) {
             StGLVec3& aNorm = Normals[aNodeIter];
             aNorm.normalize();
         }

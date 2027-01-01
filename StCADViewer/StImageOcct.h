@@ -1,7 +1,7 @@
 /**
  * This source is a part of sView program.
  *
- * Copyright © Kirill Gavrilov, 2016
+ * Copyright © Kirill Gavrilov, 2016-2026
  */
 
 #ifndef __StImageOcct_h_
@@ -33,16 +33,16 @@ class StImageOcct : public Image_PixMap {
     /**
      * Clear the image.
      */
-    ST_LOCAL virtual void Clear() Standard_OVERRIDE;
+    ST_LOCAL virtual void Clear() override;
 
     /**
      * Initialize image plane with required dimensions.
      * theSizeRowBytes - will be ignored by this class and required alignment will be used instead!
      */
-    virtual bool InitTrash(ImgFormat           thePixelFormat,
+    virtual bool InitTrash(Image_Format        thePixelFormat,
                            const Standard_Size theSizeX,
                            const Standard_Size theSizeY,
-                           const Standard_Size theSizeRowBytes = 0) Standard_OVERRIDE {
+                           const Standard_Size theSizeRowBytes = 0) override {
         (void )thePixelFormat;
         (void )theSizeX;
         (void )theSizeY;
@@ -58,7 +58,7 @@ class StImageOcct : public Image_PixMap {
 
         private:
 
-    StHandle<StImageFile> myStImage;
+    std::shared_ptr<StImageFile> myStImage;
 
 };
 

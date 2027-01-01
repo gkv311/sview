@@ -1,7 +1,7 @@
 /**
  * This source is a part of sView program.
  *
- * Copyright © Kirill Gavrilov, 2011-2016
+ * Copyright © Kirill Gavrilov, 2011-2026
  */
 
 #ifndef __StCADLoader_h_
@@ -32,11 +32,11 @@ class StCADLoader {
 
     static const StString ST_CAD_MIME_STRING;
     static const StMIMEList ST_CAD_MIME_LIST;
-    static const StArrayList<StString> ST_CAD_EXTENSIONS_LIST;
+    static const std::vector<StString> ST_CAD_EXTENSIONS_LIST;
 
-    ST_LOCAL StCADLoader(const StHandle<StLangMap>&  theLangMap,
-                         const StHandle<StPlayList>& thePlayList,
-                         const bool                  theToStartThread = true);
+    ST_LOCAL StCADLoader(const std::shared_ptr<StLangMap>&  theLangMap,
+                         const std::shared_ptr<StPlayList>& thePlayList,
+                         const bool theToStartThread = true);
     ST_LOCAL virtual ~StCADLoader();
 
     ST_LOCAL void mainLoop();
@@ -60,7 +60,7 @@ class StCADLoader {
 
         protected:
 
-    ST_LOCAL virtual bool loadModel(const StHandle<StFileNode>& theSource);
+    ST_LOCAL virtual bool loadModel(const std::shared_ptr<StFileNode>& theSource);
 
     /**
      * Just redirect callback slot.
@@ -77,12 +77,15 @@ class StCADLoader {
 
         protected:
 
-    StHandle<StThread>   myThread;
-    StHandle<StLangMap>  myLangMap;
-    StHandle<StPlayList> myPlayList;
+    std::shared_ptr<StThread>   myThread;
+    std::shared_ptr<StLangMap>  myLangMap;
+    std::shared_ptr<StPlayList> myPlayList;
+
     StCondition          myEvLoadNext;
     Handle(StAssetDocument) myDoc;
+
     NCollection_Sequence<Handle(AIS_InteractiveObject)> myPrsList;
+
     Graphic3d_MaterialAspect myDefaultMat;
     StMutex              myResultLock;
     volatile bool        myIsLoaded;

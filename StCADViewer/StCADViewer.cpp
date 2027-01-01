@@ -1,7 +1,7 @@
 /**
  * This source is a part of sView program.
  *
- * Copyright © Kirill Gavrilov, 2011-2016
+ * Copyright © Kirill Gavrilov, 2011-2026
  */
 
 #include "StCADViewer.h"
@@ -21,6 +21,16 @@
 #include <V3d_DirectionalLight.hxx>
 #include <V3d_AmbientLight.hxx>
 
+#if !defined(__ANDROID__) && !defined(__APPLE__) && !defined(_WIN32) && defined(__has_include)
+    #if __has_include(<Xw_DisplayConnection.hxx>)
+        #include <Xw_DisplayConnection.hxx>
+        #define USE_XW_DISPLAY
+    #endif
+#endif
+#ifndef USE_XW_DISPLAY
+    typedef Aspect_DisplayConnection Xw_DisplayConnection;
+#endif
+
 #include <StGLCore/StGLCore20.h>
 #include <StGLWidgets/StGLMsgStack.h>
 
@@ -38,8 +48,8 @@
 #endif
 
 namespace {
-    static const char ST_SETTING_LAST_FOLDER[] = "lastFolder";
-    static const char ST_SETTING_FPSTARGET[] = "fpsTarget";
+    static constexpr char ST_SETTING_LAST_FOLDER[] = "lastFolder";
+    static constexpr char ST_SETTING_FPSTARGET[] = "fpsTarget";
 }
 
 const StString StCADViewer::ST_DRAWER_PLUGIN_NAME = "StCADViewer";
@@ -57,17 +67,13 @@ void StCADViewer::updateStrings() {
     myLangMap->params.language->setName(tr(MENU_HELP_LANGS));
 }
 
-StCADViewer::StCADViewer(const StHandle<StResourceManager>& theResMgr,
-                         const StNativeWin_t                theParentWin,
-                         const StHandle<StOpenInfo>&        theOpenInfo)
+StCADViewer::StCADViewer(const std::shared_ptr<StResourceManager>& theResMgr,
+                         const StNativeWin_t theParentWin,
+                         const std::shared_ptr<StOpenInfo>& theOpenInfo)
 : StApplication(theResMgr, theParentWin, theOpenInfo),
-  myPlayList(new StPlayList(1, false)),
-  myIsLeftHold(false),
-  myIsRightHold(false),
-  myIsMiddleHold(false),
-  myIsCtrlPressed(false) {
-    mySettings = new StSettings(myResMgr, ST_DRAWER_PLUGIN_NAME);
-    myLangMap  = new StTranslations(myResMgr, ST_DRAWER_PLUGIN_NAME);
+  myPlayList(new StPlayList(1, false)) {
+    mySettings = std::make_shared<StSettings>(myResMgr, ST_DRAWER_PLUGIN_NAME);
+    myLangMap  = std::make_shared<StTranslations>(myResMgr, ST_DRAWER_PLUGIN_NAME);
     StCADViewerStrings::loadDefaults(*myLangMap);
     myLangMap->params.language->signals.onChanged += stSlot(this, &StCADViewer::doChangeLanguage);
 
@@ -103,20 +109,20 @@ StCADViewer::StCADViewer(const StHandle<StResourceManager>& theResMgr,
     // workaround current limitations of OCCT - no support of viewport with offset
     const bool toForceFboUsage = true;
 #if defined(__ANDROID__)
-    addRenderer(new StOutInterlace  (myResMgr, theParentWin));
-    addRenderer(new StOutAnaglyph   (myResMgr, theParentWin));
-    StOutDistorted* aDistOut = new StOutDistorted  (myResMgr, theParentWin);
+    addRenderer(std::make_shared<StOutInterlace>(myResMgr, theParentWin));
+    addRenderer(std::make_shared<StOutAnaglyph> (myResMgr, theParentWin));
+    std::shared_ptr<StOutDistorted> aDistOut = std::make_shared<StOutDistorted>(myResMgr, theParentWin);
     aDistOut->setForcedFboUsage(toForceFboUsage);
     addRenderer(aDistOut);
 #else
-    addRenderer(new StOutAnaglyph   (myResMgr, theParentWin));
-    addRenderer(new StOutDual       (myResMgr, theParentWin));
-    addRenderer(new StOutIZ3D       (myResMgr, theParentWin));
-    addRenderer(new StOutInterlace  (myResMgr, theParentWin));
-    StOutDistorted* aDistOut = new StOutDistorted  (myResMgr, theParentWin);
+    addRenderer(std::make_shared<StOutAnaglyph> (myResMgr, theParentWin));
+    addRenderer(std::make_shared<StOutDual>     (myResMgr, theParentWin));
+    addRenderer(std::make_shared<StOutIZ3D>     (myResMgr, theParentWin));
+    addRenderer(std::make_shared<StOutInterlace>(myResMgr, theParentWin));
+    std::shared_ptr<StOutDistorted> aDistOut = std::make_shared<StOutDistorted>(myResMgr, theParentWin);
     aDistOut->setForcedFboUsage(toForceFboUsage);
     addRenderer(aDistOut);
-    addRenderer(new StOutPageFlipExt(myResMgr, theParentWin));
+    addRenderer(std::make_shared<StOutPageFlipExt>(myResMgr, theParentWin));
 #endif
 
     // need Depth buffer
@@ -125,65 +131,92 @@ StCADViewer::StCADViewer(const StHandle<StResourceManager>& theResMgr,
         StWinAttr_GlStencilSize, (StWinAttr )8,
         StWinAttr_NULL
     };
-    for(size_t aRendIter = 0; aRendIter < myRenderers.size(); ++aRendIter) {
-        StHandle<StWindow>& aRend = myRenderers[aRendIter];
+    for (size_t aRendIter = 0; aRendIter < myRenderers.size(); ++aRendIter) {
+        std::shared_ptr<StWindow>& aRend = myRenderers[aRendIter];
         aRend->setAttributes(anAttribs);
     }
 
     // create actions
-    StHandle<StAction> anAction;
-    anAction = new StActionBool(stCString("DoFullscreen"), params.IsFullscreen);
-    addAction(Action_Fullscreen, anAction, ST_VK_RETURN);
-
-    anAction = new StActionBool(stCString("DoShowFPS"), params.ToShowFps);
-    addAction(Action_ShowFps, anAction, ST_VK_F12);
-
-    anAction = new StActionIntSlot(stCString("DoListFirst"), stSlot(this, &StCADViewer::doListFirst), 0);
-    addAction(Action_ListFirst, anAction, ST_VK_HOME);
-
-    anAction = new StActionIntSlot(stCString("DoListLast"), stSlot(this, &StCADViewer::doListLast), 0);
-    addAction(Action_ListLast, anAction, ST_VK_END);
-
-    anAction = new StActionIntSlot(stCString("DoListPrev"), stSlot(this, &StCADViewer::doListPrev), 0);
-    addAction(Action_ListPrev, anAction, ST_VK_PRIOR);
-
-    anAction = new StActionIntSlot(stCString("DoListNext"), stSlot(this, &StCADViewer::doListNext), 0);
-    addAction(Action_ListNext, anAction, ST_VK_NEXT);
-
-    anAction = new StActionIntSlot(stCString("DoFitAll"), stSlot(this, &StCADViewer::doFitAll), 0);
-    addAction(Action_FitAll, anAction, ST_VK_F);
-
-    anAction = new StActionIntValue(stCString("DoProjOrthogonal"),  params.ProjectMode, ST_PROJ_ORTHO);
-    addAction(Action_ProjOrthogonal, anAction, ST_VK_O);
-
-    anAction = new StActionIntValue(stCString("DoProjPerspective"), params.ProjectMode, ST_PROJ_PERSP);
-    addAction(Action_ProjPerspective, anAction, ST_VK_M, ST_VK_P);
-
-    anAction = new StActionIntValue(stCString("DoProjStereo"),      params.ProjectMode, ST_PROJ_STEREO);
-    addAction(Action_ProjStereo, anAction, ST_VK_S);
-
-    anAction = new StActionHoldSlot(stCString("DoZoomIn"),  stSlot(this, &StCADViewer::doZoomIn));
-    addAction(Action_ZoomIn,  anAction, ST_VK_OEM_PLUS,  ST_VK_ADD);
-
-    anAction = new StActionHoldSlot(stCString("DoZoomOut"), stSlot(this, &StCADViewer::doZoomOut));
-    addAction(Action_ZoomOut, anAction, ST_VK_OEM_MINUS, ST_VK_SUBTRACT);
-
-    anAction = new StActionHoldSlot(stCString("DoStereoZFocusCloser"),  stSlot(this, &StCADViewer::doStereoZFocusCloser));
-    addAction(Action_StereoZFocusCloser, anAction, ST_VK_DIVIDE | ST_VF_CONTROL);
-
-    anAction = new StActionHoldSlot(stCString("DoStereoZFocusFarther"), stSlot(this, &StCADViewer::doStereoZFocusFarther));
-    addAction(Action_StereoZFocusFarther, anAction, ST_VK_MULTIPLY | ST_VF_CONTROL);
-
-    anAction = new StActionHoldSlot(stCString("DoStereoIODDec"),  stSlot(this, &StCADViewer::doStereoIODDec));
-    addAction(Action_StereoIODDec, anAction, ST_VK_DIVIDE);
-
-    anAction = new StActionHoldSlot(stCString("DoStereoIODInc"), stSlot(this, &StCADViewer::doStereoIODInc));
-    addAction(Action_StereoIODInc, anAction, ST_VK_MULTIPLY);
+    {
+        StHandle<StAction> anAction = new StActionBool(stCString("DoFullscreen"), params.IsFullscreen);
+        addAction(Action_Fullscreen, anAction, ST_VK_RETURN);
+    }
+    {
+        StHandle<StAction> anAction = new StActionBool(stCString("DoShowFPS"), params.ToShowFps);
+        addAction(Action_ShowFps, anAction, ST_VK_F12);
+    }
+    {
+        StHandle<StActionIntSlot> anAction = new StActionIntSlot(stCString("DoListFirst"), 0);
+        anAction->setSlot(stSlot(this, &StCADViewer::doListFirst));
+        addAction(Action_ListFirst, anAction, ST_VK_HOME);
+    }
+    {
+        StHandle<StActionIntSlot> anAction = new StActionIntSlot(stCString("DoListLast"), 0);
+        anAction->setSlot(stSlot(this, &StCADViewer::doListLast));
+        addAction(Action_ListLast, anAction, ST_VK_END);
+    }
+    {
+        StHandle<StActionIntSlot> anAction = new StActionIntSlot(stCString("DoListPrev"), 0);
+        anAction->setSlot(stSlot(this, &StCADViewer::doListPrev));
+        addAction(Action_ListPrev, anAction, ST_VK_PRIOR);
+    }
+    {
+        StHandle<StActionIntSlot> anAction = new StActionIntSlot(stCString("DoListNext"), 0);
+        anAction->setSlot(stSlot(this, &StCADViewer::doListNext));
+        addAction(Action_ListNext, anAction, ST_VK_NEXT);
+    }
+    {
+        StHandle<StActionIntSlot> anAction = new StActionIntSlot(stCString("DoFitAll"), 0);
+        anAction->setSlot(stSlot(this, &StCADViewer::doFitAll));
+        addAction(Action_FitAll, anAction, ST_VK_F);
+    }
+    {
+        StHandle<StActionIntValue> anAction = new StActionIntValue(stCString("DoProjOrthogonal"),  params.ProjectMode, ST_PROJ_ORTHO);
+        addAction(Action_ProjOrthogonal, anAction, ST_VK_O);
+    }
+    {
+        StHandle<StActionIntValue> anAction = new StActionIntValue(stCString("DoProjPerspective"), params.ProjectMode, ST_PROJ_PERSP);
+        addAction(Action_ProjPerspective, anAction, ST_VK_M, ST_VK_P);
+    }
+    {
+        StHandle<StActionIntValue> anAction = new StActionIntValue(stCString("DoProjStereo"),      params.ProjectMode, ST_PROJ_STEREO);
+        addAction(Action_ProjStereo, anAction, ST_VK_S);
+    }
+    {
+        StHandle<StActionHoldSlot> anAction = new StActionHoldSlot(stCString("DoZoomIn"));
+        anAction->setSlot(stSlot(this, &StCADViewer::doZoomIn));
+        addAction(Action_ZoomIn,  anAction, ST_VK_OEM_PLUS,  ST_VK_ADD);
+    }
+    {
+        StHandle<StActionHoldSlot> anAction = new StActionHoldSlot(stCString("DoZoomOut"));
+        anAction->setSlot(stSlot(this, &StCADViewer::doZoomOut));
+        addAction(Action_ZoomOut, anAction, ST_VK_OEM_MINUS, ST_VK_SUBTRACT);
+    }
+    {
+        StHandle<StActionHoldSlot> anAction = new StActionHoldSlot(stCString("DoStereoZFocusCloser"));
+        anAction->setSlot(stSlot(this, &StCADViewer::doStereoZFocusCloser));
+        addAction(Action_StereoZFocusCloser, anAction, ST_VK_DIVIDE | ST_VF_CONTROL);
+    }
+    {
+        StHandle<StActionHoldSlot> anAction = new StActionHoldSlot(stCString("DoStereoZFocusFarther"));
+        anAction->setSlot(stSlot(this, &StCADViewer::doStereoZFocusFarther));
+        addAction(Action_StereoZFocusFarther, anAction, ST_VK_MULTIPLY | ST_VF_CONTROL);
+    }
+    {
+        StHandle<StActionHoldSlot> anAction = new StActionHoldSlot(stCString("DoStereoIODDec"));
+        anAction->setSlot(stSlot(this, &StCADViewer::doStereoIODDec));
+        addAction(Action_StereoIODDec, anAction, ST_VK_DIVIDE);
+    }
+    {
+        StHandle<StActionHoldSlot> anAction = new StActionHoldSlot(stCString("DoStereoIODInc"));
+        anAction->setSlot(stSlot(this, &StCADViewer::doStereoIODInc));
+        addAction(Action_StereoIODInc, anAction, ST_VK_MULTIPLY);
+    }
 }
 
 bool StCADViewer::resetDevice() {
-    if(myGUI.isNull()
-    || myCADLoader.isNull()) {
+    if (myGUI.get() == nullptr
+     || myCADLoader.get() == nullptr) {
         return init();
     }
 
@@ -192,12 +225,12 @@ bool StCADViewer::resetDevice() {
 
     releaseDevice();
     myWindow->close();
-    myWindow.nullify();
+    myWindow.reset();
     return open();
 }
 
 void StCADViewer::saveGuiParams() {
-    if(myGUI.isNull()) {
+    if (myGUI.get() == nullptr) {
         return;
     }
 
@@ -211,9 +244,9 @@ void StCADViewer::saveGuiParams() {
 
 void StCADViewer::saveAllParams() {
     saveGuiParams();
-    if(!myGUI.isNull()) {
+    if (myGUI.get() != nullptr) {
         // store hot-keys
-        for(std::map< int, StHandle<StAction> >::iterator anIter = myActions.begin();
+        for (std::map< int, StHandle<StAction> >::iterator anIter = myActions.begin();
             anIter != myActions.end(); ++anIter) {
             mySettings->saveHotKey(anIter->second);
         }
@@ -226,8 +259,8 @@ void StCADViewer::releaseDevice() {
     saveAllParams();
 
     // release GUI data and GL resources before closing the window
-    myGUI.nullify();
-    myContext.nullify();
+    myGUI.reset();
+    myContext.reset();
     myAisContext.Nullify();
     myView.Nullify();
     myViewer.Nullify();
@@ -236,7 +269,7 @@ void StCADViewer::releaseDevice() {
 StCADViewer::~StCADViewer() {
     releaseDevice();
     // wait working threads to quit and release resources
-    myCADLoader.nullify();
+    myCADLoader.reset();
 }
 
 bool StCADViewer::initOcctViewer() {
@@ -245,103 +278,96 @@ bool StCADViewer::initOcctViewer() {
     Handle(StCADMsgPrinter) aPrinter = new StCADMsgPrinter(myMsgQueue);
     Message::DefaultMessenger()->AddPrinter(aPrinter);
 
-#ifdef __ANDROID__
-    int aWidth = 2, aHeight = 2;
-    EGLint aCfgId = 0;
-    EGLDisplay anEglDisplay = eglGetCurrentDisplay();
-    EGLContext anEglContext = eglGetCurrentContext();
-    EGLSurface anEglSurf    = eglGetCurrentSurface(EGL_DRAW);
-    if(anEglDisplay == EGL_NO_DISPLAY
-    || anEglContext == EGL_NO_CONTEXT
-    || anEglSurf    == EGL_NO_SURFACE) {
+    const StRectI_t aPlace = myWindow->getWindowedPlacement();
+    const double    aScale = myWindow->getScaleFactor();
+
+    const Aspect_Drawable         aNativeWin = (Aspect_Drawable)myWindow->getNativeOglWin();
+    const Aspect_RenderingContext aNativeCtx = (Aspect_RenderingContext)myWindow->getNativeOglRC();
+    const Graphic3d_Vec2i aViewSize(aPlace.width(), aPlace.height());
+
+    Handle(OpenGl_GraphicDriver) aDriver =
+        !myViewer.IsNull() ? Handle(OpenGl_GraphicDriver)::DownCast(myViewer->Driver()) : nullptr;
+    Handle(StCADWindow) aWindow =
+        !myView.IsNull() ? Handle(StCADWindow)::DownCast(myView->Window()) : nullptr;
+
+#if defined(ST_HAVE_WAYLAND) || defined(__ANDROID__)
+    // wrap EGL surface
+    EGLContext anEglCtx     = eglGetCurrentContext();
+    EGLContext anEglDisplay = eglGetCurrentDisplay();
+    EGLContext anEglSurf    = eglGetCurrentSurface(EGL_DRAW);
+    if (anEglDisplay == EGL_NO_DISPLAY || anEglContext == EGL_NO_CONTEXT || anEglSurf == EGL_NO_SURFACE) {
         myMsgQueue->pushError(stCString("Critical error:\nNo active EGL context!"));
         return false;
     }
 
-    eglQuerySurface(anEglDisplay, anEglSurf, EGL_WIDTH,     &aWidth);
-    eglQuerySurface(anEglDisplay, anEglSurf, EGL_HEIGHT,    &aHeight);
-    eglQuerySurface(anEglDisplay, anEglSurf, EGL_CONFIG_ID, &aCfgId);
+    EGLint anEglCfgId = 0, aNbConfigs = 0;
+    eglQuerySurface(anEglDisplay, anEglSurf, EGL_CONFIG_ID, &anEglCfgId);
+    const EGLint aConfigAttribs[] = { EGL_CONFIG_ID, anEglCfgId, EGL_NONE };
+    void* anEglCfg = nullptr;
+    eglChooseConfig(anEglDisplay, aConfigAttribs, &anEglCfg, 1, &aNbConfigs);
+#endif
 
-    const EGLint aConfigAttribs[] = { EGL_CONFIG_ID, aCfgId, EGL_NONE };
-    EGLint       aNbConfigs = 0;
-    void*        anEglConfig = NULL;
-
-    if(eglChooseConfig(anEglDisplay, aConfigAttribs, &anEglConfig, 1, &aNbConfigs) != EGL_TRUE) {
-        myMsgQueue->pushError(stCString("Critical error:\nEGL does not provide compatible configurations!"));
-        return false;
+    if (aDriver.IsNull()) {
+        Handle(Aspect_DisplayConnection) aDisp;
+#if !defined(__ANDROID__) && !defined(__APPLE__) && !defined(_WIN32) && !defined(ST_HAVE_WAYLAND)
+        aDisp = new Xw_DisplayConnection(); // create a separate Display connection
+#endif
+        aDriver = new OpenGl_GraphicDriver(aDisp, false);
+        aDriver->ChangeOptions().ffpEnable     = false;
+        aDriver->ChangeOptions().buffersNoSwap = true;
+    #ifdef ST_DEBUG_GL
+        aDriver->ChangeOptions().contextDebug  = true;
+    #else
+        aDriver->ChangeOptions().contextDebug  = false;
+    #endif
+    #ifdef ST_DEBUG_SHADERS
+        aDriver->ChangeOptions().glslWarnings  = true;
+    #else
+        aDriver->ChangeOptions().glslWarnings  = false;
+    #endif
     }
 
-    if(!myViewer.IsNull()) {
-        Handle(OpenGl_GraphicDriver) aDriver = Handle(OpenGl_GraphicDriver)::DownCast(myViewer->Driver());
-        Handle(StCADWindow)          aWindow = Handle(StCADWindow)::DownCast(myView->Window());
-        if(!aDriver->InitEglContext(anEglDisplay, anEglContext, anEglConfig)) {
-            myMsgQueue->pushError(stCString("Critical error:\nOpenGl_GraphicDriver can not be initialized!"));
-            return false;
-        }
+#if defined(ST_HAVE_WAYLAND) || defined(__ANDROID__)
+    // wrap EGL surface
+    if (!aDriver->InitEglContext(anEglDisplay, anEglCtx, anEglCfg)) {
+        myMsgQueue->pushError(stCString("Critical error:\nOpenGl_GraphicDriver cannot initialize EGL context"));
+        return false;
+    }
+#endif
 
-        aWindow->SetSize(aWidth, aHeight);
-        myView->SetWindow(aWindow, (Aspect_RenderingContext )anEglContext);
+    if (aWindow.IsNull()) {
+        aWindow = new StCADWindow();
+    }
+    aWindow->SetNativeHandle(aNativeWin);
+    aWindow->SetSize(aViewSize.x(), aViewSize.y());
+    aWindow->SetDevicePixelRatio(aScale);
+    if (!myView.IsNull()) {
+        myView->SetWindow(aWindow, aNativeCtx);
+        myView->MustBeResized();
+        myView->Invalidate();
         return true;
     }
-
-#elif defined(_WIN32)
-    HWND  aWinHandle = (HWND  )myWindow->getNativeOglWin();
-    HDC   aWindowDC  = (HDC   )myWindow->getNativeOglDC();
-    HGLRC aRendCtx   = (HGLRC )myWindow->getNativeOglRC();
-    if(aWinHandle == NULL
-    || aWindowDC  == NULL
-    || aRendCtx   == NULL) {
-        myMsgQueue->pushError(stCString("Critical error:\nNo active WGL context!"));
-        return false;
-    }
-
-    if(!myViewer.IsNull()) {
-        Handle(StCADWindow) aWindow = new StCADWindow(aWinHandle);
-        myView->SetWindow(aWindow, (Aspect_RenderingContext )aRendCtx);
-        return true;
-    }
-#endif
-
-    Handle(OpenGl_GraphicDriver) aDriver = new OpenGl_GraphicDriver(NULL, Standard_False);
-    aDriver->ChangeOptions().ffpEnable     = Standard_False;
-    aDriver->ChangeOptions().buffersNoSwap = Standard_True;
-#ifdef ST_DEBUG_GL
-    aDriver->ChangeOptions().contextDebug  = Standard_True;
-#else
-    aDriver->ChangeOptions().contextDebug  = Standard_False;
-#endif
-#ifdef ST_DEBUG_SHADERS
-    aDriver->ChangeOptions().glslWarnings  = Standard_True;
-#else
-    aDriver->ChangeOptions().glslWarnings  = Standard_False;
-#endif
-
-#ifdef __ANDROID__
-    if(!aDriver->InitEglContext(anEglDisplay, anEglContext, anEglConfig)) {
-        myMsgQueue->pushError(stCString("Critical error:\nOpenGl_GraphicDriver can not be initialized!!"));
-        return false;
-    }
-#endif
 
     myViewer = new V3d_Viewer(aDriver);
     myViewer->SetDefaultBackgroundColor(Quantity_NOC_BLACK);
-    Handle(V3d_DirectionalLight) aLightDir = new V3d_DirectionalLight(myViewer, V3d_Zneg, Quantity_NOC_WHITE, Standard_True);
-    Handle(V3d_AmbientLight)     aLightAmb = new V3d_AmbientLight(myViewer);
-    aLightDir->SetDirection ( 1.0, -2.0, -10.0);
-    myViewer->SetLightOn (aLightDir);
-    myViewer->SetLightOn (aLightAmb);
+    Handle(V3d_DirectionalLight) aLightDir = new V3d_DirectionalLight(V3d_Zneg, Quantity_NOC_WHITE);
+    aLightDir->SetName("headlight");
+    aLightDir->SetHeadlight(true);
+    aLightDir->SetDirection(1.0, -2.0, -10.0);
+
+    Handle(V3d_AmbientLight) aLightAmb = new V3d_AmbientLight(Quantity_NOC_WHITE);
+    aLightAmb->SetName("amblight");
+
+    myViewer->AddLight(aLightDir);
+    myViewer->AddLight(aLightAmb);
+    myViewer->SetLightOn(aLightDir);
+    myViewer->SetLightOn(aLightAmb);
 
     myAisContext = new AIS_InteractiveContext(myViewer);
     myAisContext->SetDisplayMode(0, false);
     myAisContext->SetAutoActivateSelection(Standard_False);
     const Handle(Prs3d_Drawer)& aDrawer = myAisContext->DefaultDrawer();
     aDrawer->SetAutoTriangulation (Standard_False);
-#ifdef __ANDROID__
-    Handle(StCADWindow) aWindow = new StCADWindow();
-    aWindow->SetSize(aWidth, aHeight);
-#elif defined(_WIN32)
-    Handle(StCADWindow) aWindow = new StCADWindow(aWinHandle);
-#endif
 
     myView = myViewer->CreateView();
     myView->Camera()->SetProjectionType(myProjection.isPerspective()
@@ -351,25 +377,22 @@ bool StCADViewer::initOcctViewer() {
     //
     myView->View()->SetImmediateModeDrawToFront(Standard_False);
 
-#ifdef __ANDROID__
-    myView->SetWindow(aWindow, (Aspect_RenderingContext )anEglContext);
-#else
-    myView->SetWindow(aWindow, (Aspect_RenderingContext )aRendCtx);
-#endif
-
+    myView->SetWindow(aWindow, aNativeCtx);
+    myView->MustBeResized();
+    myView->Invalidate();
     return true;
 }
 
 bool StCADViewer::createGui() {
-    if(!myGUI.isNull()) {
+    if (myGUI.get() != nullptr) {
         saveGuiParams();
-        myGUI.nullify();
+        myGUI.reset();
         myKeyActions.clear();
     }
 
     // create the GUI with default values
     //params.ScaleHiDPI->setValue(myWindow->getScaleFactor());
-    myGUI = new StCADViewerGUI(this, myLangMap.access(), myPlayList);
+    myGUI = std::make_shared<StCADViewerGUI>(this, myLangMap.get(), myPlayList);
     myGUI->setContext(myContext);
 
     // load settings
@@ -391,16 +414,15 @@ void StCADViewer::doChangeLanguage(const int32_t theNewLang) {
 }
 
 bool StCADViewer::init() {
-    const bool isReset = !myCADLoader.isNull();
-    if(!myContext.isNull()
-    && !myGUI.isNull()) {
+    const bool isReset = myCADLoader.get() != nullptr;
+    if (myContext.get() != nullptr && myGUI.get() != nullptr) {
         return true;
     }
 
     // initialize GL context
     myContext = myWindow->getContext();
     myContext->setMessagesQueue(myMsgQueue);
-    if(!myContext->isGlGreaterEqual(2, 0)) {
+    if (!myContext->isGlGreaterEqual(2, 0)) {
         myMsgQueue->pushError(stCString("OpenGL 2.0 is required by CAD Viewer!"));
         myMsgQueue->popAll();
         return false;
@@ -409,35 +431,35 @@ bool StCADViewer::init() {
     myWindow->setTargetFps(double(params.TargetFps));
     myWindow->setStereoOutput(params.ProjectMode->getValue() == ST_PROJ_STEREO);
 
-    if(!initOcctViewer()) {
+    if (!initOcctViewer()) {
         //
     }
 
     // load hot-keys
-    if(!isReset) {
-        for(std::map< int, StHandle<StAction> >::iterator anIter = myActions.begin();
+    if (!isReset) {
+        for (std::map< int, StHandle<StAction> >::iterator anIter = myActions.begin();
             anIter != myActions.end(); ++anIter) {
             mySettings->loadHotKey(anIter->second);
         }
     }
 
     // create the GUI with default values
-    if(!createGui()) {
+    if (!createGui()) {
         myMsgQueue->pushError(stCString("CAD Viewer - GUI initialization failed!"));
         myMsgQueue->popAll();
-        myGUI.nullify();
+        myGUI.reset();
         return false;
     }
     myGUI->stglResize(myWindow->stglViewport(ST_WIN_MASTER), myWindow->getMargins(), (float )myWindow->stglAspectRatio());
 
     // create working threads
-    if(!isReset) {
-        myCADLoader = new StCADLoader(myLangMap, myPlayList);
-        myCADLoader->signals.onError = stSlot(myMsgQueue.access(), &StMsgQueue::doPushError);
+    if (!isReset) {
+        myCADLoader = std::make_shared<StCADLoader>(myLangMap, myPlayList);
+        myCADLoader->signals.onError = stSlot(myMsgQueue.get(), &StMsgQueue::doPushError);
     }
 
-    if(isReset) {
-        if(params.IsFullscreen->getValue()) {
+    if (isReset) {
+        if (params.IsFullscreen->getValue()) {
             myWindow->setFullScreen(true);
         }
     }
@@ -446,21 +468,20 @@ bool StCADViewer::init() {
 }
 
 bool StCADViewer::open() {
-    const bool isReset = !mySwitchTo.isNull();
-    if(!StApplication::open()
-    || !init()) {
+    const bool isReset = mySwitchTo.get() != nullptr;
+    if (!StApplication::open() || !init()) {
         myMsgQueue->popAll();
         return false;
     }
 
-    if(isReset) {
+    if (isReset) {
         myCADLoader->doLoadNext();
         return true;
     }
 
     //parseArguments(myOpenFileInfo.getArgumentsMap());
     const StMIME anOpenMIME = myOpenFileInfo->getMIME();
-    if(myOpenFileInfo->getPath().isEmpty()) {
+    if (myOpenFileInfo->getPath().isEmpty()) {
         // open drawer without files
         return true;
     }
@@ -468,7 +489,7 @@ bool StCADViewer::open() {
     // clear playlist first
     myPlayList->clear();
 
-    if(!anOpenMIME.isEmpty()) {
+    if (!anOpenMIME.isEmpty()) {
         // create just one-file playlist
         myPlayList->addOneFile(myOpenFileInfo->getPath(), anOpenMIME);
     } else {
@@ -476,7 +497,7 @@ bool StCADViewer::open() {
         myPlayList->open(myOpenFileInfo->getPath());
     }
 
-    if(!myPlayList->isEmpty()) {
+    if (!myPlayList->isEmpty()) {
         doUpdateStateLoading();
         myCADLoader->doLoadNext();
     }
@@ -490,7 +511,7 @@ void StCADViewer::doPause(const StPauseEvent& theEvent) {
 }
 
 void StCADViewer::doResize(const StSizeEvent& ) {
-    if(myGUI.isNull()) {
+    if (myGUI.get() == nullptr) {
         return;
     }
 
@@ -500,35 +521,35 @@ void StCADViewer::doResize(const StSizeEvent& ) {
 }
 
 void StCADViewer::doMouseDown(const StClickEvent& theEvent) {
-    if(myGUI.isNull()) {
+    if (myGUI.get() == nullptr) {
         return;
     }
 
     bool isItemClicked = false;
     myGUI->tryClick(theEvent, isItemClicked);
-    if(isItemClicked) {
+    if (isItemClicked) {
         return;
     }
 
-    if(theEvent.Button == ST_MOUSE_LEFT) {
+    if (theEvent.Button == ST_MOUSE_LEFT) {
         myIsLeftHold = true;
         myPrevMouse.x() = theEvent.PointX;
         myPrevMouse.y() = theEvent.PointY;
-        if(!myIsCtrlPressed && !myView.IsNull()) {
+        if (!myIsCtrlPressed && !myView.IsNull()) {
             StRectI_t aWinRect = myWindow->getPlacement();
             myView->StartRotation(int(double(aWinRect.width())  * theEvent.PointX),
                                   int(double(aWinRect.height()) * theEvent.PointY));
         }
-    } else if(theEvent.Button == ST_MOUSE_RIGHT) {
+    } else if (theEvent.Button == ST_MOUSE_RIGHT) {
         myIsRightHold = true;
         myPrevMouse.x() = theEvent.PointX;
         myPrevMouse.y() = theEvent.PointY;
-        if(myIsCtrlPressed && !myView.IsNull()) {
+        if (myIsCtrlPressed && !myView.IsNull()) {
             StRectI_t aWinRect = myWindow->getPlacement();
             myView->StartRotation(int(double(aWinRect.width())  * theEvent.PointX),
                                   int(double(aWinRect.height()) * theEvent.PointY));
         }
-    } else if(theEvent.Button == ST_MOUSE_MIDDLE) {
+    } else if (theEvent.Button == ST_MOUSE_MIDDLE) {
         myIsMiddleHold = true;
         myPrevMouse.x() = theEvent.PointX;
         myPrevMouse.y() = theEvent.PointY;
@@ -536,13 +557,13 @@ void StCADViewer::doMouseDown(const StClickEvent& theEvent) {
 }
 
 void StCADViewer::doMouseUp(const StClickEvent& theEvent) {
-    if(myGUI.isNull()) {
+    if (myGUI.get() == nullptr) {
         return;
     }
 
     bool isItemUnclicked = false;
     myGUI->tryUnClick(theEvent, isItemUnclicked);
-    switch(theEvent.Button) {
+    switch (theEvent.Button) {
         case ST_MOUSE_LEFT: {
             myIsLeftHold = false;
             break;
@@ -552,7 +573,7 @@ void StCADViewer::doMouseUp(const StClickEvent& theEvent) {
             break;
         }
         case ST_MOUSE_MIDDLE: {
-            if(!myIsCtrlPressed && !isItemUnclicked) {
+            if (!myIsCtrlPressed && !isItemUnclicked) {
                 //params.IsFullscreen->reverse();
             }
             myIsMiddleHold = false;
@@ -563,13 +584,13 @@ void StCADViewer::doMouseUp(const StClickEvent& theEvent) {
 }
 
 void StCADViewer::doGesture(const StGestureEvent& theEvent) {
-    if(!myGUI.isNull()
-    &&  myGUI->getFocus() != NULL) {
+    if (myGUI.get() != nullptr
+    &&  myGUI->getFocus() != nullptr) {
         return;
     }
 
     StRectI_t aWinRect = myWindow->getPlacement();
-    switch(theEvent.Type) {
+    switch (theEvent.Type) {
         case stEvent_GestureCancel: {
             return;
         }
@@ -581,15 +602,15 @@ void StCADViewer::doGesture(const StGestureEvent& theEvent) {
             return;
         }
         case stEvent_Gesture2Move: {
-            if(!theEvent.OnScreen) {
+            if (!theEvent.OnScreen) {
                 // this gesture conflicts with scrolling on OS X
                 return;
             }
-            StPointD_t aPntFrom(theEvent.Point1X, theEvent.Point1Y);
-            StPointD_t aPntTo  (theEvent.Point2X, theEvent.Point2Y);
+            //StPointD_t aPntFrom(theEvent.Point1X, theEvent.Point1Y);
+            //StPointD_t aPntTo  (theEvent.Point2X, theEvent.Point2Y);
             int aDeltaX =  int(double(aWinRect.width())  * (theEvent.Point2X - theEvent.Point1X));
             int aDeltaY = -int(double(aWinRect.height()) * (theEvent.Point2Y - theEvent.Point1Y));
-            if(!myView.IsNull()) {
+            if (!myView.IsNull()) {
                 myView->Pan(aDeltaX, aDeltaY);
             }
             return;
@@ -597,10 +618,10 @@ void StCADViewer::doGesture(const StGestureEvent& theEvent) {
         case stEvent_Gesture2Pinch: {
             StPointD_t aCursor((theEvent.Point1X + theEvent.Point2X) * 0.5,
                                (theEvent.Point1Y + theEvent.Point2Y) * 0.5);
-            if(!theEvent.OnScreen) {
+            if (!theEvent.OnScreen) {
                 aCursor = myGUI->getCursorZo();
             }
-            if(!myView.IsNull()) {
+            if (!myView.IsNull()) {
                 int aDeltaX = int(theEvent.Value);
                 //myView->StartZoomAtPoint(int(aCursor.x() * double(aWinRect.width())),
                 //                         int(aCursor.y() * double(aWinRect.height())));
@@ -616,22 +637,22 @@ void StCADViewer::doGesture(const StGestureEvent& theEvent) {
 }
 
 void StCADViewer::doScroll(const StScrollEvent& theEvent) {
-    if(myGUI.isNull()) {
+    if (myGUI.get() == nullptr) {
         return;
     }
-    if(myGUI->doScroll(theEvent)) {
+    if (myGUI->doScroll(theEvent)) {
         return;
     }
 
     const StPointD_t aCursor(theEvent.PointX, theEvent.PointY);
-    if(theEvent.StepsY >= 1) {
-        if(myIsCtrlPressed) {
+    if (theEvent.StepsY >= 1) {
+        if (myIsCtrlPressed) {
             doStereoZFocusCloser(0.05);
         } else {
             scaleAt(aCursor, 10);
         }
-    } else if(theEvent.StepsY <= -1) {
-        if(myIsCtrlPressed) {
+    } else if (theEvent.StepsY <= -1) {
+        if (myIsCtrlPressed) {
             doStereoZFocusFarther(0.05);
         } else {
             scaleAt(aCursor, -10);
@@ -640,17 +661,17 @@ void StCADViewer::doScroll(const StScrollEvent& theEvent) {
 }
 
 void StCADViewer::doKeyDown(const StKeyEvent& theEvent) {
-    if(myGUI.isNull()) {
+    if (myGUI.get() == nullptr) {
         return;
     }
 
-    if(myGUI->getFocus() != NULL) {
+    if (myGUI->getFocus() != nullptr) {
         myGUI->doKeyDown(theEvent);
         return;
     }
 
     StApplication::doKeyDown(theEvent);
-    switch(theEvent.VKey) {
+    switch (theEvent.VKey) {
         case ST_VK_ESCAPE:
             StApplication::exit(0);
             return;
@@ -680,11 +701,11 @@ void StCADViewer::doKeyDown(const StKeyEvent& theEvent) {
 }
 
 void StCADViewer::doKeyHold(const StKeyEvent& theEvent) {
-    if(myGUI.isNull()) {
+    if (myGUI.get() == nullptr) {
         return;
     }
 
-    if(myGUI->getFocus() != NULL) {
+    if (myGUI->getFocus() != nullptr) {
         myGUI->doKeyHold(theEvent);
     } else {
         StApplication::doKeyHold(theEvent);
@@ -692,14 +713,14 @@ void StCADViewer::doKeyHold(const StKeyEvent& theEvent) {
 }
 
 void StCADViewer::doKeyUp(const StKeyEvent& theEvent) {
-    if(!myGUI.isNull()
-    && myGUI->getFocus() != NULL) {
+    if (myGUI.get() != nullptr
+     && myGUI->getFocus() != nullptr) {
         myGUI->doKeyUp(theEvent);
     }
 }
 
 void StCADViewer::doOpen1FileFromGui(StHandle<StString> thePath) {
-    if(thePath.isNull()) {
+    if (thePath.isNull()) {
         return;
     }
 
@@ -716,12 +737,12 @@ void StCADViewer::doOpen1FileFromGui(StHandle<StString> thePath) {
 }
 
 void StCADViewer::doFileDrop(const StDNDropEvent& theEvent) {
-    if(theEvent.NbFiles == 0) {
+    if (theEvent.NbFiles == 0) {
         return;
     }
 
     const StString aFilePath = theEvent.Files[0];
-    //if(myPlayList->checkExtension(aFilePath)) {
+    //if (myPlayList->checkExtension(aFilePath)) {
         myPlayList->open(aFilePath);
         doUpdateStateLoading();
         myCADLoader->doLoadNext();
@@ -729,7 +750,7 @@ void StCADViewer::doFileDrop(const StDNDropEvent& theEvent) {
 }
 
 void StCADViewer::doNavigate(const StNavigEvent& theEvent) {
-    switch(theEvent.Target) {
+    switch (theEvent.Target) {
         case stNavigate_Backward: doListPrev(); break;
         case stNavigate_Forward:  doListNext(); break;
         default: break;
@@ -737,16 +758,14 @@ void StCADViewer::doNavigate(const StNavigEvent& theEvent) {
 }
 
 void StCADViewer::beforeDraw() {
-    if(myGUI.isNull()) {
+    if (myGUI.get() == nullptr) {
         return;
     }
 
     myIsCtrlPressed = myWindow->getKeysState().isKeyDown(ST_VK_CONTROL);
-    Handle(Graphic3d_Camera) aCam = !myView.IsNull()
-                                  ?  myView->Camera()
-                                  : Handle(Graphic3d_Camera)();
-    //if(myIsMiddleHold && myIsCtrlPressed && !aCam.IsNull()) {
-    if(myIsMiddleHold && !aCam.IsNull()) {
+    Handle(Graphic3d_Camera) aCam = !myView.IsNull() ? myView->Camera() : Handle(Graphic3d_Camera)();
+    //if (myIsMiddleHold && myIsCtrlPressed && !aCam.IsNull()) {
+    if (myIsMiddleHold && !aCam.IsNull()) {
         // move
         StPointD_t aPt = myWindow->getMousePos();
         gp_Vec2d aFlatMove( 2.0 * (aPt.x() - myPrevMouse.x()),
@@ -769,20 +788,20 @@ void StCADViewer::beforeDraw() {
 
         myPrevMouse = aPt;
     }
-    if((myIsRightHold &&  myIsCtrlPressed)
-    || (myIsLeftHold  && !myIsCtrlPressed)) {
+    if ((myIsRightHold &&  myIsCtrlPressed)
+     || (myIsLeftHold  && !myIsCtrlPressed)) {
         const StPointD_t aPt = myWindow->getMousePos();
         StRectI_t aWinRect = myWindow->getPlacement();
         myView->Rotation(int(double(aWinRect.width())  * aPt.x()),
                          int(double(aWinRect.height()) * aPt.y()));
     }
 
-    if(!myAisContext.IsNull()) {
+    if (!myAisContext.IsNull()) {
         NCollection_Sequence<Handle(AIS_InteractiveObject)> aNewPrsList;
-        if(myCADLoader->getNextDoc(aNewPrsList, myDoc)) {
+        if (myCADLoader->getNextDoc(aNewPrsList, myDoc)) {
             myAisContext->RemoveAll(false);
-            for(NCollection_Sequence<Handle(AIS_InteractiveObject)>::Iterator aPrsIter(aNewPrsList); aPrsIter.More(); aPrsIter.Next()) {
-                myAisContext->Display(aPrsIter.Value(), aPrsIter.Value()->DisplayMode(), -1, false);
+            for (const Handle(AIS_InteractiveObject)& aPrsIter : aNewPrsList) {
+                myAisContext->Display(aPrsIter, aPrsIter->DisplayMode(), -1, false);
             }
 
             doFitAll();
@@ -794,28 +813,28 @@ void StCADViewer::beforeDraw() {
     myGUI->stglUpdate(myWindow->getMousePos(), myWindow->isPreciseCursor());
 
     // recreate menu event
-    if(myToRecreateMenu) {
+    if (myToRecreateMenu) {
         createGui();
         myToRecreateMenu = false;
     }
 }
 
 void StCADViewer::stglDraw(unsigned int theView) {
-    if(myGUI.isNull()) {
+    if (myGUI.get() == nullptr) {
         return;
     }
 
-    if(!myView.IsNull()) {
+    if (!myView.IsNull()) {
         Graphic3d_Camera::Projection aProj = Graphic3d_Camera::Projection_Orthographic;
-        if(myProjection.isPerspective()) {
-            switch(theView) {
+        if (myProjection.isPerspective()) {
+            switch (theView) {
                 case ST_DRAW_LEFT:  aProj = Graphic3d_Camera::Projection_MonoLeftEye;  break;
                 case ST_DRAW_RIGHT: aProj = Graphic3d_Camera::Projection_MonoRightEye; break;
                 case ST_DRAW_MONO:  aProj = Graphic3d_Camera::Projection_Perspective;  break;
             }
         }
 
-        if(params.ToShowTrihedron->getValue()) {
+        if (params.ToShowTrihedron->getValue()) {
           myView->TriedronDisplay(Aspect_TOTP_RIGHT_LOWER, Quantity_NOC_WHITE, 0.1, V3d_ZBUFFER);
         } else {
           myView->TriedronErase();
@@ -832,7 +851,7 @@ void StCADViewer::stglDraw(unsigned int theView) {
         Handle(OpenGl_GraphicDriver) aDriver = Handle(OpenGl_GraphicDriver)::DownCast(myViewer->Driver());
         Handle(OpenGl_Context) aCtx = aDriver->GetSharedContext();
         Handle(StCADFrameBuffer) anFboWrapper = Handle(StCADFrameBuffer)::DownCast(aCtx->DefaultFrameBuffer());
-        if(anFboWrapper.IsNull()) {
+        if (anFboWrapper.IsNull()) {
             anFboWrapper = new StCADFrameBuffer();
         }
         anFboWrapper->wrapFbo(*myContext);
@@ -840,9 +859,9 @@ void StCADViewer::stglDraw(unsigned int theView) {
         myContext->stglBindFramebuffer(0);
 
         Handle(StCADWindow) aWindow = Handle(StCADWindow)::DownCast(myView->Window());
-        if(anFboWrapper->GetVPSizeX() > 0
-        && anFboWrapper->GetVPSizeY() > 0
-        && aWindow->SetSize(anFboWrapper->GetVPSizeX(), anFboWrapper->GetVPSizeY())) {
+        if (anFboWrapper->GetVPSizeX() > 0
+         && anFboWrapper->GetVPSizeY() > 0
+         && aWindow->SetSize(anFboWrapper->GetVPSizeX(), anFboWrapper->GetVPSizeY())) {
             const double aRatio = myWindow->stglAspectRatio();
             myView->Camera()->SetAspect(aRatio);
             myView->View()->Resized();
@@ -859,11 +878,10 @@ void StCADViewer::stglDraw(unsigned int theView) {
         myView->Redraw();
 
         myContext->stglResizeViewport(aVPort);
-        if(toSetScissorRect) {
+        if (toSetScissorRect) {
             myContext->stglSetScissorRect(aScissRect, false);
         }
-    } else if(!myContext.isNull()
-            && myContext->core20fwd != NULL) {
+    } else if (myContext.get() != nullptr && myContext->core20fwd != nullptr) {
         // clear the screen and the depth buffer
         myContext->core11fwd->glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     }
@@ -878,7 +896,7 @@ void StCADViewer::stglDraw(unsigned int theView) {
 
 void StCADViewer::doUpdateStateLoading() {
     const StString aFileToLoad = myPlayList->getCurrentTitle();
-    if(aFileToLoad.isEmpty()) {
+    if (aFileToLoad.isEmpty()) {
         myWindow->setTitle("sView - CAD Viewer");
     } else {
         myWindow->setTitle(aFileToLoad + " Loading... - sView");
@@ -887,7 +905,7 @@ void StCADViewer::doUpdateStateLoading() {
 
 void StCADViewer::doUpdateStateLoaded(bool isSuccess) {
     const StString aFileLoaded = myPlayList->getCurrentTitle();
-    if(aFileLoaded.isEmpty()) {
+    if (aFileLoaded.isEmpty()) {
         myWindow->setTitle("sView - CAD Viewer");
     } else {
         myWindow->setTitle(aFileLoaded + (isSuccess ? StString() : StString(" FAIL to open")) + " - sView");
@@ -895,41 +913,41 @@ void StCADViewer::doUpdateStateLoaded(bool isSuccess) {
 }
 
 void StCADViewer::doFullscreen(const bool theIsFullscreen) {
-    if(!myWindow.isNull()) {
+    if (myWindow.get() != nullptr) {
         myWindow->setFullScreen(theIsFullscreen);
     }
 }
 
 void StCADViewer::doListFirst(const size_t ) {
-    if(myPlayList->walkToFirst()) {
+    if (myPlayList->walkToFirst()) {
         myCADLoader->doLoadNext();
         doUpdateStateLoading();
     }
 }
 
 void StCADViewer::doListPrev(const size_t ) {
-    if(myPlayList->walkToPrev()) {
+    if (myPlayList->walkToPrev()) {
         myCADLoader->doLoadNext();
         doUpdateStateLoading();
     }
 }
 
 void StCADViewer::doListNext(const size_t ) {
-    if(myPlayList->walkToNext()) {
+    if (myPlayList->walkToNext()) {
         myCADLoader->doLoadNext();
         doUpdateStateLoading();
     }
 }
 
 void StCADViewer::doListLast(const size_t ) {
-    if(myPlayList->walkToLast()) {
+    if (myPlayList->walkToLast()) {
         myCADLoader->doLoadNext();
         doUpdateStateLoading();
     }
 }
 
 void StCADViewer::doFileNext() {
-    if(myCADLoader.isNull()) {
+    if (myCADLoader.get() == nullptr) {
         return;
     }
 
@@ -938,21 +956,21 @@ void StCADViewer::doFileNext() {
 }
 
 void StCADViewer::doFitAll(const size_t ) {
-    if(!myView.IsNull()) {
+    if (!myView.IsNull()) {
         myView->FitAll(0.01, Standard_False);
     }
 }
 
 void StCADViewer::doChangeProjection(const int32_t theProj) {
-    if(myWindow.isNull()) {
+    if (myWindow.get() == nullptr) {
         return;
     }
 
-    switch(theProj) {
+    switch (theProj) {
         case ST_PROJ_ORTHO: {
             myWindow->setStereoOutput(false);
             myProjection.setPerspective(false);
-            if(!myView.IsNull()) {
+            if (!myView.IsNull()) {
                 myView->Camera()->SetProjectionType(Graphic3d_Camera::Projection_Orthographic);
             }
             break;
@@ -960,7 +978,7 @@ void StCADViewer::doChangeProjection(const int32_t theProj) {
         case ST_PROJ_PERSP: {
             myWindow->setStereoOutput(false);
             myProjection.setPerspective(true);
-            if(!myView.IsNull()) {
+            if (!myView.IsNull()) {
                 myView->Camera()->SetProjectionType(Graphic3d_Camera::Projection_Perspective);
             }
             break;
@@ -968,7 +986,7 @@ void StCADViewer::doChangeProjection(const int32_t theProj) {
         case ST_PROJ_STEREO: {
             myWindow->setStereoOutput(true);
             myProjection.setPerspective(true);
-            if(!myView.IsNull()) {
+            if (!myView.IsNull()) {
                 myView->Camera()->SetProjectionType(Graphic3d_Camera::Projection_Perspective);
             }
             break;
@@ -978,7 +996,7 @@ void StCADViewer::doChangeProjection(const int32_t theProj) {
 
 void StCADViewer::scaleAt(const StPointD_t& thePoint,
                           const float       theStep) {
-    if(myView.IsNull()) {
+    if (myView.IsNull()) {
         return;
     }
 
@@ -992,7 +1010,7 @@ void StCADViewer::scaleAt(const StPointD_t& thePoint,
 }
 
 void StCADViewer::doZoomIn(const double theValue) {
-    if(myView.IsNull()) {
+    if (myView.IsNull()) {
         return;
     }
 
@@ -1001,7 +1019,7 @@ void StCADViewer::doZoomIn(const double theValue) {
 }
 
 void StCADViewer::doZoomOut(const double theValue) {
-    if(myView.IsNull()) {
+    if (myView.IsNull()) {
         return;
     }
 
@@ -1010,8 +1028,7 @@ void StCADViewer::doZoomOut(const double theValue) {
 }
 
 void StCADViewer::doStereoZFocusCloser(const double theValue) {
-    if(myView.IsNull()
-    || params.ProjectMode->getValue() != ST_PROJ_STEREO) {
+    if (myView.IsNull() || params.ProjectMode->getValue() != ST_PROJ_STEREO) {
         return;
     }
 
@@ -1020,8 +1037,7 @@ void StCADViewer::doStereoZFocusCloser(const double theValue) {
 }
 
 void StCADViewer::doStereoZFocusFarther(const double theValue) {
-    if(myView.IsNull()
-    || params.ProjectMode->getValue() != ST_PROJ_STEREO) {
+    if (myView.IsNull() || params.ProjectMode->getValue() != ST_PROJ_STEREO) {
         return;
     }
 
@@ -1030,8 +1046,7 @@ void StCADViewer::doStereoZFocusFarther(const double theValue) {
 }
 
 void StCADViewer::doStereoIODDec(const double theValue) {
-    if(myView.IsNull()
-    || params.ProjectMode->getValue() != ST_PROJ_STEREO) {
+    if (myView.IsNull() || params.ProjectMode->getValue() != ST_PROJ_STEREO) {
         return;
     }
 
@@ -1040,8 +1055,7 @@ void StCADViewer::doStereoIODDec(const double theValue) {
 }
 
 void StCADViewer::doStereoIODInc(const double theValue) {
-    if(myView.IsNull()
-    || params.ProjectMode->getValue() != ST_PROJ_STEREO) {
+    if (myView.IsNull() || params.ProjectMode->getValue() != ST_PROJ_STEREO) {
         return;
     }
 

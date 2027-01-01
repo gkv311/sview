@@ -7,16 +7,16 @@
 #ifndef __StAssetTexture_h_
 #define __StAssetTexture_h_
 
-#include <Graphic3d_Texture2Dmanual.hxx>
+#include <Graphic3d_Texture2D.hxx>
 
 #include <StStrings/StString.h>
 
 /**
  * Image texture provide with equality check.
  */
-class StAssetTexture : public Graphic3d_Texture2Dmanual {
+class StAssetTexture : public Graphic3d_Texture2D {
 
-    DEFINE_STANDARD_RTTI_INLINE(StAssetTexture, Graphic3d_Texture2Dmanual)
+    DEFINE_STANDARD_RTTI_INLINE(StAssetTexture, Graphic3d_Texture2D)
 
         public:
 
@@ -24,7 +24,7 @@ class StAssetTexture : public Graphic3d_Texture2Dmanual {
      * Constructor.
      */
     StAssetTexture(const StString& theUri)
-    : Graphic3d_Texture2Dmanual(theUri.toCString()),
+    : Graphic3d_Texture2D(theUri.toCString()),
       myImageUri(theUri) {
         if(!theUri.isEmpty()) {
             myTexId = TCollection_AsciiString("texture://") + theUri.toCString();

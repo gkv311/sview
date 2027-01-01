@@ -1,7 +1,7 @@
 /**
  * This source is a part of sView program.
  *
- * Copyright © Kirill Gavrilov, 2011-2016
+ * Copyright © Kirill Gavrilov, 2011-2026
  */
 
 #include "StAssetImportGltf.h"
@@ -21,11 +21,11 @@
 
 const StString StCADLoader::ST_CAD_MIME_STRING(ST_CAD_PLUGIN_MIME_CHAR);
 const StMIMEList StCADLoader::ST_CAD_MIME_LIST(StCADLoader::ST_CAD_MIME_STRING);
-const StArrayList<StString> StCADLoader::ST_CAD_EXTENSIONS_LIST(StCADLoader::ST_CAD_MIME_LIST.getExtensionsList());
+const std::vector<StString> StCADLoader::ST_CAD_EXTENSIONS_LIST(StCADLoader::ST_CAD_MIME_LIST.getExtensionsList());
 
-StCADLoader::StCADLoader(const StHandle<StLangMap>&  theLangMap,
-                         const StHandle<StPlayList>& thePlayList,
-                         const bool                  theToStartThread)
+StCADLoader::StCADLoader(const std::shared_ptr<StLangMap>&  theLangMap,
+                         const std::shared_ptr<StPlayList>& thePlayList,
+                         const bool theToStartThread)
 : myLangMap(theLangMap),
   myPlayList(thePlayList),
   myEvLoadNext(false),
@@ -33,8 +33,8 @@ StCADLoader::StCADLoader(const StHandle<StLangMap>&  theLangMap,
   myIsLoaded(false),
   myToQuit(false) {
     myPlayList->setExtensions(ST_CAD_EXTENSIONS_LIST);
-    if(theToStartThread) {
-        myThread = new StThread(threadFunction, (void* )this);
+    if (theToStartThread) {
+        myThread = std::make_shared<StThread>(threadFunction, (void* )this);
     }
 }
 
@@ -42,11 +42,11 @@ StCADLoader::~StCADLoader() {
     myToQuit = true;
     myEvLoadNext.set(); // stop the thread
     myThread->wait();
-    myThread.nullify();
+    myThread.reset();
     ///ST_DEBUG_LOG_AT("Destructor done");
 }
 
-bool StCADLoader::loadModel(const StHandle<StFileNode>& theSource) {
+bool StCADLoader::loadModel(const std::shared_ptr<StFileNode>& theSource) {
     const StMIME stMIMEType = theSource->getMIME();
     const StString aFileToLoadPath = theSource->getPath();
     const StString anExt = !stMIMEType.isEmpty() ? stMIMEType.getExtension() : StFileNode::getExtension(aFileToLoadPath);
@@ -112,20 +112,20 @@ bool StCADLoader::getNextDoc(NCollection_Sequence<Handle(AIS_InteractiveObject)>
 }
 
 void StCADLoader::mainLoop() {
-    StHandle<StFileNode> aFileToLoad;
-    StHandle<StStereoParams> aFileParams;
+    std::shared_ptr<StFileNode> aFileToLoad;
+    std::shared_ptr<StStereoParams> aFileParams;
 
     StAssetImportShape::initStatic();
 
-    for(;;) {
+    for (;;) {
         myEvLoadNext.wait();
-        if(myToQuit) {
+        if (myToQuit) {
             // exit the loop
             return;
         } else {
             // load next model (set as current in playlist)
             myEvLoadNext.reset();
-            if(myPlayList->getCurrentFile(aFileToLoad, aFileParams)) {
+            if (myPlayList->getCurrentFile(aFileToLoad, aFileParams)) {
                 loadModel(aFileToLoad);
             }
         }

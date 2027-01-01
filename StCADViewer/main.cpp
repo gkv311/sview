@@ -74,15 +74,15 @@ class StCADViewerGlue : public StAndroidGlue {
                            getStoragePath(myThJniEnv, "DCIM"));
 
         // force using embedded OCCT resources
-        for(const char** anEnvIter = THE_OCCT_ENV_DEF; *anEnvIter != NULL; ++anEnvIter) {
+        for (const char** anEnvIter = THE_OCCT_ENV_DEF; *anEnvIter != NULL; ++anEnvIter) {
             StProcess::setEnv(*anEnvIter, "");
         }
 
-        if(myStAppClass.isEmpty()) {
+        if (myStAppClass.isEmpty()) {
             myStAppClass = "cad";
         }
 
-        if(anInfo->isEmpty()) {
+        if (anInfo->isEmpty()) {
             // open recent file by default
             StArgumentsMap anArgs = anInfo->getArgumentsMap();
             anArgs.set(StDictEntry("last", "true"));
@@ -118,7 +118,7 @@ ST_CEXPORT void ANativeActivity_onCreate(ANativeActivity* theActivity,
 static StString getAbout() {
     StString anAboutString =
         StString("StCADViewer ") + StVersionInfo::getSDKVersionString() + '\n'
-        + "Copyright (C) 2007-2016 Kirill Gavrilov (kirill@sview.ru).\n"
+        + "Copyright (C) 2007-2026 Kirill Gavrilov (kirill@sview.ru).\n"
         + "Usage: StCADViewer [options] - file\n";
     return anAboutString;
 }
@@ -134,9 +134,6 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) { // prevent console output
 int main(int , char** ) {
 #endif
     StOutPageFlip::initGlobalsAsync();
-    if(!StVersionInfo::checkTimeBomb("sView")) {
-        return 1;
-    }
 
     // setup environment variables
     const StString ST_ENV_NAME_STCORE_PATH =
@@ -147,27 +144,27 @@ int main(int , char** ) {
     #endif
     const StString aProcessPath = StProcess::getProcessFolder();
     StString aProcessUpPath = StFileNode::getFolderUp(aProcessPath);
-    if(!aProcessUpPath.isEmpty()) {
+    if (!aProcessUpPath.isEmpty()) {
         aProcessUpPath += SYS_FS_SPLITTER;
     }
     StProcess::setEnv(ST_ENV_NAME_STCORE_PATH, aProcessPath);
-    if(StFolder::isFolder(aProcessPath + "textures")) {
+    if (StFolder::isFolder(aProcessPath + "textures")) {
         StProcess::setEnv("StShare", aProcessPath);
     } else if(StFolder::isFolder(aProcessUpPath + "textures")) {
         StProcess::setEnv("StShare", aProcessUpPath);
     }
 
     // force using embedded OCCT resources
-    for(const char** anEnvIter = THE_OCCT_ENV_DEF; *anEnvIter != NULL; ++anEnvIter) {
+    for (const char** anEnvIter = THE_OCCT_ENV_DEF; *anEnvIter != nullptr; ++anEnvIter) {
         StProcess::setEnv(*anEnvIter, "");
     }
 
-    StHandle<StOpenInfo> anInfo;
-    if(anInfo.isNull()
-    || (!anInfo->hasPath() && !anInfo->hasArgs())) {
+    std::shared_ptr<StOpenInfo> anInfo;
+    if (anInfo.get() == nullptr
+     || (!anInfo->hasPath() && !anInfo->hasArgs())) {
         anInfo = StApplication::parseProcessArguments();
     }
-    if(anInfo.isNull()) {
+    if (anInfo.get() == nullptr) {
         // show help
         StString aShowHelpString = getAbout();
         st::cout << aShowHelpString;
@@ -175,9 +172,9 @@ int main(int , char** ) {
         return 0;
     }
 
-    StHandle<StResourceManager> aResMgr = new StResourceManager();
-    StHandle<StCADViewer> anApp  = new StCADViewer(aResMgr, NULL, anInfo);
-    if(!anApp->open()) {
+    std::shared_ptr<StResourceManager> aResMgr = std::make_shared<StResourceManager>();
+    std::shared_ptr<StCADViewer> anApp  = std::make_shared<StCADViewer>(aResMgr, nullptr, anInfo);
+    if (!anApp->open()) {
         return 1;
     }
     return anApp->exec();

@@ -1,7 +1,7 @@
 /**
  * This source is a part of sView program.
  *
- * Copyright © Kirill Gavrilov, 2011-2017
+ * Copyright © Kirill Gavrilov, 2011-2026
  */
 
 #ifndef __StCADViewerGUI_h_
@@ -52,7 +52,7 @@ class StCADViewerGUI : public StGLRootWidget {
 
     ST_LOCAL StCADViewerGUI(StCADViewer*    thePlugin,
                             StTranslations* theLangMap,
-                            const StHandle<StPlayList>& thePlayList);
+                            const std::shared_ptr<StPlayList>& thePlayList);
     ST_LOCAL virtual ~StCADViewerGUI();
     ST_LOCAL virtual void stglUpdate(const StPointD_t& theCursorZo,
                                      bool theIsPreciseInput) ST_ATTR_OVERRIDE;
@@ -157,22 +157,22 @@ class StCADViewerGUI : public StGLRootWidget {
 
         private:
 
-    StCADViewer*      myPlugin;       //!< link to the main class
-    StTranslations*   myLangMap;      //!< translated strings map
+    StCADViewer*      myPlugin = nullptr;       //!< link to the main class
+    StTranslations*   myLangMap = nullptr;      //!< translated strings map
 
-    StGLDescription*  myMouseDescr;   //!< description shown near mouse cursor
-    StGLMsgStack*     myMsgStack;     //!< messages stack
-    StGLPlayList*     myPlayList;     //!< playlist widget
-    StGLMenu*         myMenu0Root;    //!< main menu
-    StGLWidget*       myPanelUpper;   //!< upper  toolbar
-    StGLWidget*       myPanelBottom;  //!< bottom toolbar
-    StGLSeekBar*      myStereoIODBar; //!< stereo IOD control
-    StGLTextArea*     myStereoIODLab; //!< stereo IOD value label
-    StGLSeekBar*      myZFocusBar;    //!< stereo ZFocus control
-    StGLTextArea*     myZFocusLab;    //!< stereo ZFocus value label
-    StGLFpsLabel*     myFpsWidget;    //!< FPS meter
+    StGLDescription*  myMouseDescr = nullptr;   //!< description shown near mouse cursor
+    StGLMsgStack*     myMsgStack = nullptr;     //!< messages stack
+    StGLPlayList*     myPlayList = nullptr;     //!< playlist widget
+    StGLMenu*         myMenu0Root = nullptr;    //!< main menu
+    StGLWidget*       myPanelUpper = nullptr;   //!< upper  toolbar
+    StGLWidget*       myPanelBottom = nullptr;  //!< bottom toolbar
+    StGLSeekBar*      myStereoIODBar = nullptr; //!< stereo IOD control
+    StGLTextArea*     myStereoIODLab = nullptr; //!< stereo IOD value label
+    StGLSeekBar*      myZFocusBar = nullptr;    //!< stereo ZFocus control
+    StGLTextArea*     myZFocusLab = nullptr;    //!< stereo ZFocus value label
+    StGLFpsLabel*     myFpsWidget = nullptr;    //!< FPS meter
 
-    bool              myIsGUIVisible;
+    bool              myIsGUIVisible = true;
 
 };
 
