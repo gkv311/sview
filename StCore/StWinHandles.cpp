@@ -208,9 +208,13 @@ bool StWinGlrc::makeCurrent(EGLSurface theSurface) {
     return eglMakeCurrent(myEglDisplay, theSurface, theSurface, aCtx) == EGL_TRUE;
 }
 
-// for EGL_KHR_gl_colorspace / EGL_EXT_gl_colorspace_display_p3
+// for EGL_KHR_gl_colorspace
 #define ST_EGL_GL_COLORSPACE_KHR               0x309D
-#define ST_EGL_GL_COLORSPACE_DISPLAY_P3_EXT    0x3313
+#define ST_EGL_GL_COLORSPACE_SRGB_KHR          0x3089
+#define ST_EGL_GL_COLORSPACE_LINEAR_KHR        0x308A
+// EGL_EXT_gl_colorspace_display_p3
+#define ST_EGL_GL_COLORSPACE_DISPLAY_P3_LINEAR_EXT 0x3362
+#define ST_EGL_GL_COLORSPACE_DISPLAY_P3_EXT        0x3363
 
 static const EGLint THE_EGL_COLORSPACE_P3_ATTRIBS[] = {
     ST_EGL_GL_COLORSPACE_KHR, ST_EGL_GL_COLORSPACE_DISPLAY_P3_EXT,
@@ -224,14 +228,14 @@ bool StWinGlrc::hasP3ColorspaceExt() const {
 }
 
 const EGLint* StWinGlrc::colorspaceAttribs(StWinColorSpace theColorSpace) const {
-    if(theColorSpace == ST_WIN_COLORSPACE_SRGB) {
-        return NULL;
+    if (theColorSpace == ST_WIN_COLORSPACE_SRGB) {
+        return nullptr;
     }
-    if(!hasP3ColorspaceExt()) {
-        if(theColorSpace == ST_WIN_COLORSPACE_P3) {
+    if (!hasP3ColorspaceExt()) {
+        if (theColorSpace == ST_WIN_COLORSPACE_P3) {
             ST_ERROR_LOG("EGL, Display P3 output colorspace is unsupported by driver");
         }
-        return NULL;
+        return nullptr;
     }
     ST_DEBUG_LOG("EGL, Display P3 output colorspace is applied");
     return THE_EGL_COLORSPACE_P3_ATTRIBS;

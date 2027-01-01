@@ -323,9 +323,14 @@ bool StWindowImpl::onAndroidInitWindow() {
         }
         ANativeWindow_setBuffersGeometry(myMaster.hWindowGl, 0, 0, aFormat);
 
-        myMaster.eglSurface = eglCreateWindowSurface(myMaster.hRC->getDisplay(), myMaster.hRC->getConfig(), myMaster.hWindowGl, myMaster.hRC->colorspaceAttribs(attribs.ColorSpace));
-        if(myMaster.eglSurface == NULL) {
+        const EGLint* aColorspaceAttribs = myMaster.hRC->colorspaceAttribs(attribs.ColorSpace);
+        myMaster.eglSurface = eglCreateWindowSurface(myMaster.hRC->getDisplay(), myMaster.hRC->getConfig(), myMaster.hWindowGl, aColorspaceAttribs);
+        if (myMaster.eglSurface == nullptr) {
             anEglErr = eglGetError();
+            if (aColorspaceAttribs != nullptr) {
+                // retry without attribs
+                //myMaster.eglSurface = eglCreateWindowSurface(myMaster.hRC->getDisplay(), myMaster.hRC->getConfig(), nullptr);
+            }
         }
 
         // bind the rendering context to the window
