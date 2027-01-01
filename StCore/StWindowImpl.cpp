@@ -190,17 +190,23 @@ bool StWindowImpl::fromClipboard(StString& theText) {
 #endif // __linux__
 
 StString StWindowImpl::getBackendName() const {
-#if defined(ST_WINDOW_BOTH)
+#ifdef _WIN32
+    return StString("WinAPI (WGL)");
+#elif defined(__ANDROID__)
+    return StString("Android NDK (EGL)");
+#elif defined(__APPLE__)
+    return StString("Cocoa (NSOpenGL)");
+#elif defined(ST_WINDOW_BOTH)
     switch (myBackend) {
-        case ST_WIN_BACKEND_X11:     return StString("X11");
-        case ST_WIN_BACKEND_WAYLAND: return StString("Wayland");
+        case ST_WIN_BACKEND_X11:     return StString("X11 (GLX)");
+        case ST_WIN_BACKEND_WAYLAND: return StString("Wayland (EGL)");
         default: break;
     }
     return StString();
 #elif defined(ST_HAVE_WAYLAND)
-    return StString("Wayland");
+    return StString("Wayland (EGL)");
 #elif defined(__linux__)
-    return StString("X11");
+    return StString("X11 (GLX)");
 #else
     return StString();
 #endif
