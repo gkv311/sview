@@ -34,7 +34,6 @@ namespace {
     static constexpr StCString ST_SETTING_RENDERER      = stCString("rendererPlugin");
     static constexpr StCString ST_SETTING_AUTO_VALUE    = stCString("Auto");
     static constexpr StCString ST_SETTING_DEF_DRAWER    = stCString("defaultDrawer");
-    static constexpr StCString ST_SETTING_WIN_BACKEND   = stCString("windowBackend");
 
     /**
      * Auxiliary parameter.
@@ -66,6 +65,25 @@ namespace {
 
     };
 
+#if defined(ST_WINDOW_BOTH)
+    /** Parse window backend option */
+    static bool parseWinBackend(StWinBackend& theBackend,
+                                const StString& theStr) {
+        if (theStr.isEqualsIgnoreCase(stCString("x11"))
+         || theStr.isEqualsIgnoreCase(stCString("xcb"))) {
+            theBackend = ST_WIN_BACKEND_X11;
+            return true;
+        } else if (theStr.isEqualsIgnoreCase(stCString("wayland"))
+                || theStr.isEqualsIgnoreCase(stCString("wl"))) {
+            theBackend = ST_WIN_BACKEND_WAYLAND;
+            return true;
+        } else if (theStr.isEqualsIgnoreCase(stCString("auto"))) {
+            theBackend = ST_WIN_BACKEND_AUTO;
+            return true;
+        }
+        return false;
+    }
+#endif
 }
 
 void StApplication::doChangeDevice(const int32_t theValue) {
@@ -121,12 +139,20 @@ void StApplication::stApplicationInit(const std::shared_ptr<StOpenInfo>& theOpen
     params.VSyncMode->changeValues().push_back("On");
     params.VSyncMode->changeValues().push_back("Mixed");
 
+    // to be replaced with 'auto' after Wayland stabilization
+    params.WinBackend = new StEnumParam(ST_WIN_BACKEND_X11, stCString("winBackend"), stCString("Window backend"));
+#if defined(ST_WINDOW_BOTH)
+    params.WinBackend->defineOption(ST_WIN_BACKEND_AUTO,    stCString("Auto"));
+    params.WinBackend->defineOption(ST_WIN_BACKEND_X11,     stCString("X11"));
+    params.WinBackend->defineOption(ST_WIN_BACKEND_WAYLAND, stCString("Wayland"));
+    aGlobalSettings.loadParam(params.WinBackend);
+#endif
+
     bool isOutModeAuto = true; // AUTO by default
     aGlobalSettings.loadBool(ST_SETTING_RENDERER_AUTO, isOutModeAuto);
     if(!isOutModeAuto) {
         aGlobalSettings.loadString(ST_SETTING_RENDERER, myRendId);
     }
-    aGlobalSettings.loadString(ST_SETTING_WIN_BACKEND, myWinBackend); // empty - auto
 
     // add additional paths
 #ifdef _WIN32
@@ -156,14 +182,27 @@ void StApplication::stApplicationInit(const std::shared_ptr<StOpenInfo>& theOpen
     if(anArgRenderer.isValid()) {
         myRendId = anArgRenderer.getValue();
     }
+
     if (anArgBackend.isValid()) {
-        myWinBackend = anArgBackend.getValue();
-    #if !defined(ST_WINDOW_BOTH)
+    #if defined(ST_WINDOW_BOTH)
+        StWinBackend aBack = ST_WIN_BACKEND_AUTO;
+        if (parseWinBackend(aBack, anArgBackend.getValue())) {
+            params.WinBackend->setValue(aBack);
+        } else {
+            ST_ERROR_LOG("Unrecognized window backend '" + anArgBackend.getValue() + "'");
+        }
+    #else
         ST_ERROR_LOG("Ignore option --" + ARGUMENT_WIN_BACKEND + " - sView built without ST_WINDOW_BACKEND=both")
     #endif
     } else if (anArgPlatform.isValid()) {
-        myWinBackend = anArgPlatform.getValue();
-    #if !defined(ST_WINDOW_BOTH)
+    #if defined(ST_WINDOW_BOTH)
+        StWinBackend aBack = ST_WIN_BACKEND_AUTO;
+        if (parseWinBackend(aBack, anArgPlatform.getValue())) {
+            params.WinBackend->setValue(aBack);
+        } else {
+            ST_ERROR_LOG("Unrecognized window backend '" + anArgPlatform.getValue() + "'");
+        }
+    #else
         ST_ERROR_LOG("Ignore option --" + ARGUMENT_WIN_PLATFORM + " - sView built without ST_WINDOW_BACKEND=both")
     #endif
     }
@@ -269,33 +308,16 @@ bool StApplication::open() {
 
 #if defined(ST_WINDOW_BOTH)
     // resolve window system backend before window creation
-    bool isBackendAuto = true;
-    StWinBackend aBackend = ST_WIN_BACKEND_AUTO;
-    if (myWinBackend.isEqualsIgnoreCase(stCString("x11"))
-     || myWinBackend.isEqualsIgnoreCase(stCString("xcb"))) {
-        aBackend = ST_WIN_BACKEND_X11;
-        isBackendAuto = false;
-    } else if (myWinBackend.isEqualsIgnoreCase(stCString("wayland"))
-            || myWinBackend.isEqualsIgnoreCase(stCString("wl"))) {
-        aBackend = ST_WIN_BACKEND_WAYLAND;
-        isBackendAuto = false;
-    } else if (!myWinBackend.isEmpty() && !myWinBackend.isEqualsIgnoreCase(stCString("auto"))) {
-        ST_ERROR_LOG("Unrecognized window backend '" + myWinBackend + "'");
-    } else {
+    StWinBackend aBackend = (StWinBackend)params.WinBackend->getValue();
+    if (aBackend == ST_WIN_BACKEND_AUTO) {
         const StString anEnvBackend = StProcess::getEnv("ST_WINDOW_BACKEND");
-        if (anEnvBackend.isEqualsIgnoreCase(stCString("wayland"))
-         || anEnvBackend.isEqualsIgnoreCase(stCString("wl"))) {
-            aBackend = ST_WIN_BACKEND_WAYLAND;
-            isBackendAuto = false;
-        } else if (anEnvBackend.isEqualsIgnoreCase(stCString("x11"))
-                || anEnvBackend.isEqualsIgnoreCase(stCString("xcb"))) {
-            aBackend = ST_WIN_BACKEND_X11;
-            isBackendAuto = false;
+        if (parseWinBackend(aBackend, anEnvBackend)) {
+            //
         } else if (!anEnvBackend.isEmpty()) {
             ST_DEBUG_LOG("Unrecognized value env(ST_WINDOW_BACKEND)='" + anEnvBackend + "'");
         }
     }
-    if (isBackendAuto) {
+    if (aBackend == ST_WIN_BACKEND_AUTO) {
         bool hasWlDecor = false;
         const bool hasWlServer = StWlDisplay::probeServer(hasWlDecor);
         const bool hasXServer  = StXDisplay::probeServer();
@@ -315,15 +337,10 @@ bool StApplication::open() {
         } else {
             aBackend = ST_WIN_BACKEND_X11;
         }
-        if (myWinBackend.isEqualsIgnoreCase(stCString("auto"))) {
-            aGlobalSettings.saveString(ST_SETTING_WIN_BACKEND, myWinBackend);
-        }
-    } else if (!myWinBackend.isEmpty()) {
-        aGlobalSettings.saveString(ST_SETTING_WIN_BACKEND, myWinBackend);
     }
     ST_DEBUG_LOG("StApplication, window system backend: "
                + (aBackend == ST_WIN_BACKEND_WAYLAND ? "wayland" : "x11")
-               + (isBackendAuto ? " (auto)" : ""));
+               + (params.WinBackend->getValue() == ST_WIN_BACKEND_AUTO ? " (auto)" : ""));
     StSearchMonitors::setBackendHint(aBackend);
 #endif
 
@@ -569,6 +586,10 @@ void StApplication::processEvents() {
         myWindow->close();
         myIsOpened = false;
         myToQuit   = false;
+    #if defined(ST_WINDOW_BOTH)
+        StSettings aGlobalSettings(myResMgr, "sview");
+        aGlobalSettings.saveParam(params.WinBackend);
+    #endif
         return;
     }
 

@@ -125,6 +125,8 @@ if (ANDROID)
   target_link_libraries (${PROJECT_NAME} PRIVATE log android EGL GLESv2 c)
 elseif (APPLE)
   target_link_libraries (${PROJECT_NAME} PRIVATE "-framework Appkit" objc)
+elseif (USE_WAYLAND)
+  target_link_libraries (${PROJECT_NAME} PRIVATE EGL)
 endif()
 
 if (APPLE)

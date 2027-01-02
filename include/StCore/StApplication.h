@@ -325,6 +325,7 @@ class StApplication {
 
         StHandle<StEnumParam> ActiveDevice; //!< enumerated devices
         StHandle<StEnumParam> VSyncMode;    //!< VSync mode from StGLContext::VSync_Mode enumeration (shared between renderers)
+        StHandle<StEnumParam> WinBackend;   //!< active window backend
 
     } params;
 
@@ -358,7 +359,6 @@ class StApplication {
     StString              myTitle;                 //!< application title
     StOutDevicesList      myDevices;
     StString              myRendId;                //!< renderer ID
-    StString              myWinBackend;            //!< window system backend ID ("X11"/"Wayland", empty - auto)
     int                   myExitCode;
     bool                  myGlDebug;               //!< request debug OpenGL context
     bool                  myIsOpened;              //!< application execution state

@@ -2549,6 +2549,9 @@ void StMoviePlayerGUI::doMobileSettings(const size_t ) {
     const std::shared_ptr<StWindow>& aRend = myPlugin->getMainWindow();
     StParamsList aParams;
     aParams.push_back(myPlugin->StApplication::params.ActiveDevice);
+#if defined(ST_WINDOW_BOTH)
+    aParams.push_back(myPlugin->StApplication::params.WinBackend);
+#endif
     aParams.push_back(myImage->params.DisplayMode);
     aParams.push_back(myPlugin->params.ToStickPanorama);
     aParams.push_back(myPlugin->params.ToSwapJPS);

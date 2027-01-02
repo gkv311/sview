@@ -43,7 +43,7 @@
 #include "../StOutPageFlip/StOutPageFlipExt.h"
 #include "../StOutDistorted/StOutDistorted.h"
 
-#ifdef __ANDROID__
+#if defined(ST_HAVE_WAYLAND) || defined(__ANDROID__)
     #include <EGL/egl.h>
 #endif
 
@@ -295,7 +295,7 @@ bool StCADViewer::initOcctViewer() {
     EGLContext anEglCtx     = eglGetCurrentContext();
     EGLContext anEglDisplay = eglGetCurrentDisplay();
     EGLContext anEglSurf    = eglGetCurrentSurface(EGL_DRAW);
-    if (anEglDisplay == EGL_NO_DISPLAY || anEglContext == EGL_NO_CONTEXT || anEglSurf == EGL_NO_SURFACE) {
+    if (anEglDisplay == EGL_NO_DISPLAY || anEglCtx == EGL_NO_CONTEXT || anEglSurf == EGL_NO_SURFACE) {
         myMsgQueue->pushError(stCString("Critical error:\nNo active EGL context!"));
         return false;
     }
